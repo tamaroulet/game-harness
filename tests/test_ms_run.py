@@ -4,6 +4,7 @@
 """
 import collections
 import io
+import json
 import sys
 import tarfile
 import tempfile
@@ -52,7 +53,7 @@ class ConfigTests(unittest.TestCase):
         for task, image_id in cfg["ms"]["dev_tasks"].items():
             self.assertRegex(task, ms_run.TASK_RE)
             self.assertRegex(image_id, r"^sha256:[0-9a-f]{64}$")
-            self.assertTrue(ms_run.gate_checks(cfg, task), "dev の課題ごとに第 1 関門の検査がある")
+            self.assertNotIn(task, cfg["ms"]["gate"], "第 1 関門は課題の名前でなく印の表で決める（S3b）")
         self.assertTrue(set(cfg["ms"]["setup_net"]) <= set(cfg["ms"]["dev_tasks"]))
         self.assertFalse(hasattr(ms_run, "MEM_CAP_MB"), "メモリの上限は設定から読む")
 
@@ -76,6 +77,12 @@ class ConfigTests(unittest.TestCase):
             self.assertFalse(c["halt_on_stop"], "ベンチの走りでは止まった段の要約を残して次へ進む")
             self.assertFalse(c["protect"], "Multi-step SWE の裁定（2026-11-26）：前の段のテストの書き換えを押し返さない")
         self.assertEqual(ms_run.condition(cfg, "H_handoff")["context"], "handoff")
+        for name in ("H_continue", "H_handoff"):
+            c = ms_run.condition(cfg, name)
+            self.assertEqual((c["ledger"], c["show_ledger"], c["second_gate"], c["second_stack"]), (True, True, True, "regress"),
+                             "操縦士の裁定 2026-11-27：台帳を見せ、第 2 関門の検査は正本どおり後の段に積む")
+        h0 = ms_run.condition(cfg, "H0_continue")
+        self.assertEqual((h0["ledger"], h0["show_ledger"], h0["second_gate"]), (False, False, False), "素の H0 に台帳は渡さない")
         for bad in ("_comment", "H9"):
             with self.assertRaises(ValueError):
                 ms_run.condition(cfg, bad)
@@ -88,11 +95,12 @@ class ConfigTests(unittest.TestCase):
 
     def test_gate_checks_refuse_unknown_kinds(self):
         cfg = ms_run.load_config()
-        checks = ms_run.gate_checks(cfg, "pandas-numpy-modernization")
-        self.assertEqual([(c.id, c.kind) for c in checks], [("pyflakes", "pyflakes_diff"), ("tests", "pytest")])
-        cfg["ms"]["gate"]["pandas-numpy-modernization"] = [{"id": "j", "kind": "llm_judge"}]
+        plan = ms_run.ms_gate.plan(cfg["ms"]["gate"], ["setup.py", "skutil/a.py"])
+        checks = ms_run.gate_checks(plan)
+        self.assertEqual([(c.id, c.kind) for c in checks], [("pyflakes", "pyflakes_diff"), ("python_tests", "pytest")])
+        plan.checks.append({"id": "j", "kind": "llm_judge", "target": []})
         with self.assertRaises(ValueError):
-            ms_run.gate_checks(cfg, "pandas-numpy-modernization")
+            ms_run.gate_checks(plan)
 
     def test_step_unit_makes_one_requirement_over_the_required_checks(self):
         checks = [core.Check("a", "cmd", ["go", "build", "./..."]), core.Check("b", "cmd", ["true"], required=False)]
@@ -100,6 +108,14 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((u.ledger.unit, u.prompt), ("01-x", "do x"))
         self.assertEqual(u.ledger.requirements[0].checks, ["a"])
         self.assertIsNot(u.ledger.checks[0], checks[0], "段ごとに検査の写しを持つ")
+        self.assertEqual(u.ledger_text, "")
+        spans = [{"id": "s1.I:1-1", "text": "Code must build.", "source": "instruction.md"}]
+        doc = {"unit": "01-x", "spans": spans, "supersedes": [],
+               "requirements": [{"id": "S1.R1", "unit": "01-x", "text": "builds", "spans": ["s1.I:1-1"], "verify": "build",
+                                 "scope": "", "expected": "", "exceptions": []}]}
+        u = ms_run.step_unit({"name": "01-x", "instruction": "do x"}, checks, doc, ["a"])
+        self.assertEqual([(r.id, r.checks) for r in u.ledger.requirements], [("S1.R1", ["a"])])
+        self.assertIn("S1.R1 (verify: build; from s1.I:1-1): builds", u.ledger_text)
 
 
 class PartsTests(unittest.TestCase):
@@ -139,7 +155,8 @@ class PartsTests(unittest.TestCase):
 
     def test_artifact_excludes_the_harness_files(self):
         self.assertEqual(ms_run.tar_excludes([".git"]),
-                         ["--exclude=.git", "--exclude=WORKSPACE_HANDOFF.md", "--exclude=harness_progress.json"])
+                         ["--exclude=.git", "--exclude=HARNESS_HANDOFF.md", "--exclude=harness_progress.json"],
+                         "課題が同梱する WORKSPACE_HANDOFF.md は採点の写しに残す（S3b の直し）")
 
     def test_safe_extract_rejects_escapes(self):
         with tempfile.TemporaryDirectory() as d:
@@ -164,6 +181,10 @@ class PartsTests(unittest.TestCase):
         self.assertTrue(ms_run.run_limit(lim, 1000, 0)[0])
         self.assertTrue(ms_run.run_limit(lim, 0, 60)[0])
         self.assertEqual(ms_run.run_limit({}, 10 ** 9, 10 ** 9), (False, None))
+
+    def test_sigterm_becomes_keyboard_interrupt_for_cleanup(self):
+        with self.assertRaises(KeyboardInterrupt):
+            ms_run.on_term(15, None)
 
     def test_groups_read_the_step_report(self):
         rep = {"combination": "A * B", "reward": 1.0, "families": {
@@ -240,6 +261,14 @@ class AdapterPartsTests(unittest.TestCase):
         self.assertEqual(ms_run.root_paths(env), {"GOCACHE": "/root/.cache/go-build", "XDG_CONFIG_HOME": "/root/.config"})
         self.assertEqual(ms_run.root_paths(None), {})
 
+    def test_build_outputs_are_outside_the_gate_diff(self):
+        skip = set(ms_run.load_config()["ms"]["gate"]["skip_dirs"])
+        self.assertTrue(ms_adapter.outside("build/lib.linux-x86_64-3.7/skutil/utils/util.py", skip))
+        self.assertTrue(ms_adapter.outside("skutil.egg-info/SOURCES.txt", skip))
+        self.assertTrue(ms_adapter.outside("vendor/x/a.go", skip))
+        self.assertFalse(ms_adapter.outside("skutil/utils/util.py", skip))
+        self.assertFalse(ms_adapter.outside("doc/sphinxext/numpy_ext/docscrape_sphinx.py", skip))
+
     def test_test_file_globs(self):
         self.assertTrue(ms_adapter.is_test_file("skutil/tests/test_util.py"))
         self.assertTrue(ms_adapter.is_test_file("pkg/util_test.py"))
@@ -271,9 +300,84 @@ class AdapterPartsTests(unittest.TestCase):
 
     def test_adapter_kinds_cover_the_config(self):
         cfg = ms_run.load_config()
-        kinds = {d["kind"] for task in DEV for d in cfg["ms"]["gate"][task]}
+        kinds = {d["kind"] for r in cfg["ms"]["gate"]["rows"] for d in r["checks"]}
         self.assertTrue(kinds <= set(ms_adapter.MsAdapter.KINDS))
         self.assertTrue(ms_adapter.MsAdapter.protects)
+        self.assertNotIn("WORKSPACE_HANDOFF.md", ms_adapter.HARNESS_FILES)
+        self.assertEqual(cfg["ms"]["handoff_file"], ms_adapter.core.HANDOFF_FILE)
+
+
+class SettingsAndQuotaTests(unittest.TestCase):
+    def test_draft_settings_are_marked_and_block_real_runs(self):
+        cfg = ms_run.load_config()
+        lock = ms_run.settings_lock(cfg)
+        self.assertEqual(lock["status"], "draft")
+        self.assertIn("conditions.H_continue", lock["keys"])
+        self.assertRegex(lock["sha256"], r"^[0-9a-f]{64}$")
+        cfg["ms"]["conditions"]["H_continue"]["show_ledger"] = False
+        self.assertNotEqual(ms_run.settings_lock(cfg)["sha256"], lock["sha256"], "値が変われば印も変わる")
+        self.assertEqual(ms_run.check_draft(cfg, True, False)["status"], "draft", "偽物の走りは通す")
+        with self.assertRaises(RuntimeError):
+            ms_run.check_draft(cfg, False, False)
+        ms_run.check_draft(cfg, False, True)
+        cfg["ms"]["settings_lock"]["status"] = "approved"
+        ms_run.check_draft(cfg, False, False)
+        self.assertEqual(cfg["ms"]["lines"]["second_false_pushback_max_steps"], 2)
+        self.assertEqual(cfg["ms"]["lines"]["recall_unit"], "step")
+        self.assertEqual(cfg["ms"]["quota_wait_5h"], cfg["quota_guard"]["gemini-5h"], "待ちの既定は今の安全弁")
+
+    def test_quota_wait_waits_for_the_5h_reset_and_stops_on_weekly(self):
+        cfg = ms_run.load_config()
+
+        def q(w, h, reset="2026-11-27T12:00:00Z"):
+            return {"buckets": {"gemini-weekly": {"remaining_fraction": w},
+                                "gemini-5h": {"remaining_fraction": h, "reset_time": reset}}}
+        seq, slept = [q(0.5, 0.05), q(0.5, 1.0)], []
+        now = ms_run.reset_epoch("2026-11-27T11:00:00Z")
+        rec, ok, why, waited = ms_run.quota_wait(cfg, 0.10, read=lambda: seq.pop(0), sleep=slept.append, now=lambda: now)
+        self.assertTrue(ok)
+        self.assertEqual((slept, waited), ([3660.0], 3660.0))
+        rec, ok, why, waited = ms_run.quota_wait(cfg, 0.10, read=lambda: q(0.04, 1.0), sleep=slept.append)
+        self.assertFalse(ok, "週の安全弁は待たずに止める")
+        rec, ok, why, waited = ms_run.quota_wait(cfg, 0.25, read=lambda: q(0.5, 0.2, None), sleep=slept.append)
+        self.assertFalse(ok, "reset の時刻が読めなければ待たずに止める")
+        rec, ok, why, waited = ms_run.quota_wait(cfg, 0.10, read=lambda: q(0.5, 0.2), sleep=slept.append)
+        self.assertEqual((ok, waited), (True, 0.0), "線より上なら待たない")
+        self.assertIsNone(ms_run.reset_epoch("not a time"))
+
+    def test_quota_head_and_tail_around_one_agent_call(self):
+        """ms_replay（検証役）と ms_ledger（台帳づくり役）が呼ぶ前と後に使う。"""
+        cfg = ms_run.load_config()
+
+        def q(w, h):
+            return {"buckets": {"gemini-weekly": {"remaining_fraction": w},
+                                "gemini-5h": {"remaining_fraction": h, "reset_time": "2026-11-27T12:00:00Z"}}}
+        self.assertEqual(ms_run.quota_head(cfg, 0.10, True), ({}, True, None), "偽物では読まない")
+        self.assertEqual(ms_run.quota_tail({}), {}, "前の読みが無ければ何もしない")
+        rec, ok, why = ms_run.quota_head(cfg, 0.10, False, read=lambda: q(0.5, 0.9))
+        self.assertEqual((ok, rec["quota_waited_s"]), (True, 0.0))
+        self.assertEqual(ms_run.quota_tail(rec, read=lambda: q(0.48, 0.8))["used_pt"], 2.0)
+        rec, ok, why = ms_run.quota_head(cfg, 0.10, False, read=lambda: q(0.04, 0.9))
+        self.assertFalse(ok, "週の安全弁は待たずに止める")
+        self.assertIn("gemini-weekly", why)
+
+        def broken():
+            raise RuntimeError("agy /quota exit 1")
+        self.assertIn("quota_after_error", ms_run.quota_tail({"quota_before": q(0.5, 0.9)}, read=broken),
+                      "呼んだ後の読みが落ちても走りは止めない")
+
+    def test_allow_file_adds_tasks_outside_the_repository(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "allow.json"
+            f.write_text(json.dumps({"tasks": {"demo-task-x": "sha256:" + "a" * 64}, "setup_net": ["demo-task-x"]}),
+                         encoding="utf-8")
+            cfg = ms_run.load_config(allow_file=f)
+            self.assertEqual(ms_run.require_dev(cfg, "demo-task-x"), "demo-task-x")
+            self.assertIn("demo-task-x", cfg["ms"]["setup_net"])
+            self.assertRegex(cfg["ms"]["allow_file_sha256"], r"^[0-9a-f]{64}$")
+            f.write_text(json.dumps({"tasks": {"Bad Name": "sha256:1"}}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ms_run.load_config(allow_file=f)
 
 
 if __name__ == "__main__":

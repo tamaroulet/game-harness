@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WSL のディスクとメモリの安全網（Multi-step SWE の実行口 harness/ms_run.py の走りと並べて、WSL の root で走らせる）。
 
-    python3 harness/ms_watch.py --box <実装役のコンテナの名前の頭> --until <走りの record.json> --log <jsonl>
+    python3 harness/ms_watch.py --box <実装役のコンテナの名前の頭> --until <走りの終わりの印のファイル> --log <jsonl>
                                 [--mem-floor-gib 1.5] [--disk-floor-gib 10] [--disk-path /var/lib/docker]
                                 [--every 5] [--log-every 60] [--max-s 180000]
 
@@ -103,7 +103,8 @@ def log_line(path, rec):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="WSL のディスクとメモリの安全網")
     ap.add_argument("--box", required=True, help="実装役のコンテナの名前の頭")
-    ap.add_argument("--until", required=True, help="このファイルが現れたら終わる（走りの record.json）")
+    ap.add_argument("--until", required=True,
+                    help="このファイルが現れたら終わる（走りの包みが ms_run の終わった後に作る印。ms_run の record.json は段ごとに書かれるので使わない）")
     ap.add_argument("--log", required=True)
     ap.add_argument("--mem-floor-gib", type=float, default=1.5)
     ap.add_argument("--disk-floor-gib", type=float, default=10.0)
