@@ -6,39 +6,106 @@
     "ooxml-spreadsheet-engine-multiversion": "sha256:a1bdf2ee5adc5f2115ae7f4b2e8a4b6bccc02941619b3967c5d1d6af092a3f78"
   },
   "setup_net": ["pandas-numpy-modernization"],
+  "_allow_file_comment": "S3c の区画の課題の名前・イメージの ID・setup_net は、公開のリポジトリの外の設定のファイルから --allow-file で渡す（held-out の名前をリポジトリに書かない）。dev_tasks は誤走の防止のために名前のまま残す",
   "_sandbox_comment": "実装役は非 root（uid 1000）。課題のイメージの /app は root の持ち物なので、段の workdir の重ね・setup.sh（root）の後に /app を uid に渡す（harness/ms_run.py の give_app）。フック（hooks.json は root の持ち物・444）を実装役が書き換えられない（uid 0 のときは事後の SHA-256 の照合だけが守り）",
   "sandbox": {"uid": 1000, "home": "/home/agent", "workdir": "/app"},
   "_mem_cap_comment": "コンテナのメモリの上限（task.toml の memory_mb をこの値で切る）。12 GiB は、クリーンの 14 題を選んだ線（実装役と採点のメモリが 12 GiB 以下）と同じで、14 題では切りが効かない。WSL のメモリは 22 GB（2026-11-26 に .wslconfig を更新。free の Mem 22,015 MiB）で、上限はそれより小さく保つ（tests/test_preflight_contract.py）",
   "mem_cap_mb": 12288,
   "limits": {
-    "_comment": "実験単体の上限（Level 4。操縦士の裁定 2026-11-26）。run_tokens はキャッシュでない入力＋出力（思考を含む）のトークンの累計、run_seconds は走りの壁時計。段の前ごとに見る（段の途中では切らない。段の時間は task.toml の上限）。目安：Task C の pandas の H0 は 1 段目 26 万・2 段目 56 万トークン",
+    "_comment": "実験単体の上限（Level 4。操縦士の裁定 2026-11-26）。run_tokens はキャッシュでない入力＋出力（思考を含む）のトークンの累計で、実装役と検証役の和（台帳づくり役は段ごとに 1 回で、台帳のファイルに別に記録する）。run_seconds は走りの壁時計。段の前ごとに見る（段の途中では切らない。段の時間は task.toml の上限）。目安：Task C の pandas の H0 は 1 段目 26 万・2 段目 56 万トークン",
     "run_tokens": 12000000,
     "run_seconds": 172800
   },
+  "_quota_wait_comment": "段の頭で 5 時間の枠の残りが quota_wait_5h より小さければ、枠の reset まで待ってから段を始める（既定は今の安全弁と同じ 0.10。--wait-5h で変えられる。週の安全弁 0.05 は待たずに止める）。1 題の起動を 5 時間の reset の直後にそろえる運用を基本にする（操縦士の裁定 2026-11-27）",
+  "quota_wait_5h": 0.10,
+  "handoff_file": "HARNESS_HANDOFF.md",
+  "_handoff_comment": "ハーネスの構造化の引き継ぎのファイルの名（制御核の Chain の handoff_file）。ooxml の課題が段ごとに同梱する WORKSPACE_HANDOFF.md と分ける（S3b の直し、2026-11-27。課題の WORKSPACE_HANDOFF.md は /app と採点の写しに残る）",
   "conditions": {
-    "_comment": "比較条件（What。操縦士の裁定 2026-11-26：S3a のベースラインは H0_continue で、H0_continue・H_continue・H_handoff を対等に比べる。第 1 関門を先に入れ、第 2 関門は S3b で足す）。H0 は第 1 関門の押し返しなし。段の間の文脈は fresh（Harbor の既定。Task C の形。S3a の比較条件には入れない）・continue（同じ会話を続ける。--resume-trajectory に当たる）・handoff（新しい会話＋構造化の引き継ぎ WORKSPACE_HANDOFF.md と進捗の JSON）。H_* は第 1 関門（gate の検査）で押し返し、H_stop_1 で止まった段は要約を残して次の段へ進む（ベンチの走り。halt_on_stop は人の裁定を待つ実戦の形）。protect: false は、積んだ項目の合否は見続けるが、そのファイルの改変を押し返さない（Multi-step SWE は後の段の正解が前の段のテストを書き換える：pandas の 2 段目の正解が 1 段目のテストのファイル 3 つを変えた、2026-11-26。消えた項目も数えない。改廃の宣言の出どころ＝上流の台帳が無い間の扱いで、制御核の protect と supersede の機能はほかのベンチと Phase 2 のために残す）",
+    "_comment": "比較条件（What。操縦士の裁定 2026-11-26・27）。H0 は第 1 関門の押し返しなし。段の間の文脈は fresh（Harbor の既定。Task C の形）・continue（同じ会話を続ける。--resume-trajectory に当たる）・handoff（新しい会話＋構造化の引き継ぎ HARNESS_HANDOFF.md と進捗の JSON）。H_* は、段ごとに固めた上流の台帳（ledger。--ledger-dir）を実装役に見せ（show_ledger）、汎用の第 1 関門（gate）と第 2 関門（second_gate。検証役が台帳から作り、第 1 関門を初めて通った時点で固める検査）で押し返す。second_stack は、合格した段で通った第 2 関門の検査を後の段の非退行の関門に積む regress（設計 §4-2）か、記録だけの record か（段 2a の段をまたぐ誤報が 18 段のうち 2 段を超えたら record に切り替える）。H_stop_1 で止まった段は要約を残して次の段へ進む（ベンチの走り）。protect: false は、積んだ項目の合否は見続けるが、そのファイルの改変を押し返さない（後の段の正解が前の段のテストを書き換えるため、2026-11-26）",
     "H0_fresh": {"gate": false, "context": "fresh"},
     "H0_continue": {"gate": false, "context": "continue"},
     "H_continue": {"gate": true, "context": "continue", "max_rounds": 4,
                    "stop_rules": {"same_diff": 2, "no_progress": 2, "protect": 2, "second": 2},
-                   "rollback": false, "halt_on_stop": false, "protect": false},
+                   "rollback": false, "halt_on_stop": false, "protect": false,
+                   "ledger": true, "show_ledger": true, "second_gate": true, "second_stack": "regress"},
     "H_handoff": {"gate": true, "context": "handoff", "max_rounds": 4,
                   "stop_rules": {"same_diff": 2, "no_progress": 2, "protect": 2, "second": 2},
-                  "rollback": false, "halt_on_stop": false, "protect": false}
+                  "rollback": false, "halt_on_stop": false, "protect": false,
+                  "ledger": true, "show_ledger": true, "second_gate": true, "second_stack": "regress"}
+  },
+  "settings_lock": {
+    "_comment": "有料の承認の前に固める比較条件の値（S3b 段 1 続きの指示 §2）。status が draft の間は案の値：走りの記録に案の印と、keys の値の SHA-256 を残し、本物の agy の走り（--fake でない）は --allow-draft-settings が無ければ止める。有料の承認で approved と承認の日に変える",
+    "status": "draft",
+    "since": "2026-11-27",
+    "keys": ["conditions.H_continue", "conditions.H_handoff", "quota_wait_5h", "second", "lines"]
+  },
+  "lines": {
+    "_comment": "判定線（操縦士の裁定 2026-11-27。harness/ms_replay.py の要約が照らす）。第 2 関門の誤った押し返しは、正解の状態に固めた検査を当てて 1 本でも落ちる段の数（18 段のうち 2 段以下）。見抜きは段（パッチ）の単位が主の定義で、S3a で ①〜③ の落ちがあった段のうち、受け入れた検査が 1 本でも落ちる段の割合（1/4 以上）。項目の単位は pandas と ooxml に分けて並べる。台帳の網羅は S3a の ① の項目の名指しの区切りを引く要件の割合（90% 以上）。卒業の関門は実験と計画 §8-7 の 4 条件（最終の周で H_continue と H_handoff を同じ構成で比べる）",
+    "second_false_pushback_max_steps": 2,
+    "second_false_pushback_of_steps": 18,
+    "recall_min": 0.25,
+    "recall_unit": "step",
+    "ledger_coverage_min": 0.90,
+    "graduation": {"defects_max": 17, "defects_base": 34, "binary_min": 4, "binary_base": 1, "no_drop_1_to_0": true,
+                   "first_gate_false_pushback_max": 0, "second_false_pushback_max": 2, "cost_ratio_max": 2.5,
+                   "binary_gain_min": 3, "final_round_both_contexts": true}
+  },
+  "ledger": {
+    "_comment": "上流の台帳（harness/ms_ledger.py。S3b 設計案 §2）。入力は段の指示書と、指示書が名指しする課題の文書（doc_exts の拡張子。課題のイメージの /app と段の workdir の重ねから取る。実装役の成果物は入れない）。文書は見出しの節で前の段の版と比べ、新しい節と変わった節だけを台帳づくり役に渡し、前の段の要件は持ち越しの要件として写す（入力のトークンを膨らませず、持ち越しを落とさない）。writer_input_max_chars を超える分は渡さず、網羅の照合でそのままの文の要件にする",
+    "prompt": "config/ms_ledger_prompt.md",
+    "doc_exts": [".md", ".txt", ".rst", ".adoc"],
+    "doc_max_bytes": 2000000,
+    "skip_dirs": [".git", "vendor", "node_modules", "third_party"],
+    "writer_input_max_chars": 160000,
+    "writer_timeout_s": 900,
+    "repair_turns": 1,
+    "normative_words": ["must", "must not", "do not", "don't", "never", "no", "every", "each", "exactly", "only", "shall", "required", "always", "preserve", "keep"],
+    "render_carried_max": 60
+  },
+  "second": {
+    "_comment": "第 2 関門（harness/ms_second.py。S3b 設計案 §3）。検証役は第 1 関門を初めて通った時点の実装役のコンテナの写し（docker commit。HOME と agy の会話の置き場を消して入れ直す。写しのイメージは使った後に消す）で、新しい会話で 1 回だけ動き、台帳に根拠のある検査（contract・invariant・static）を書く。受け入れの規則：根拠の要件と引用が台帳にある・2 回走らせて同じ結果・1 本 check_timeout_s 以内・計 round_timeout_s 以内・max_checks 本まで・forbidden のパスを使わない。検査は /app の写しで uid 1000・プロキシの環境を外して走らせ、走らせた後に写しを消す。検証役のコンテナの置き場（/verifier）と /app を名指しする検査は、走りの周回で写しの外を読み書きするので断る",
+    "prompt": "config/ms_verifier_prompt.md",
+    "verifier_timeout_s": 900,
+    "check_timeout_s": 60,
+    "round_timeout_s": 300,
+    "max_checks": 30,
+    "ledger_view_max_chars": 150000,
+    "kinds": ["contract", "invariant", "static"],
+    "forbidden": ["/tests", "/solution", "/logs/verifier", "/oracle", "/verifier", "/app"]
   },
   "gate": {
-    "_comment": "第 1 関門の検査（設計 §4-2 の 1〜4。公式のテストは使わない。操縦士の裁定 2026-11-26）。参照の完全さは、Python は pyflakes の未定義の名と構文の誤りの新しい検出だけ（pyflakes_diff。使われない import は数えない）、Go はコンパイル（go build と、テストのコンパイルだけの go test -run '^$'。go vet の警告は数えない：正解のコードにも stringintconv の警告が出た、2026-11-26。go test は既定で vet の一部を走らせるので -vet=off を付ける）。pytest の changed＝実装役が足したか変えたテスト（群 1。単位の始まりから落ちていた項目は押し返さない）、Go は変わったパッケージのテスト。合格した段の通った項目（pytest の項目）は非退行の検査として次の段から積み、そのファイルの改変は protect で見る",
-    "pandas-numpy-modernization": [
-      {"id": "pyflakes", "kind": "pyflakes_diff"},
-      {"id": "tests", "kind": "pytest", "target": ["changed"]}
-    ],
-    "ooxml-spreadsheet-engine-multiversion": [
-      {"id": "build", "kind": "cmd", "target": ["go", "build", "./..."]},
-      {"id": "compile_tests", "kind": "cmd", "target": ["go", "test", "-vet=off", "-count=1", "-run", "^$", "./..."]},
-      {"id": "tests", "kind": "cmd", "target": ["go", "test", "-vet=off", "-count=1", "{changed_dirs:*_test.go}"]}
+    "_comment": "汎用の第 1 関門（harness/ms_gate.py。設計 §4-2 の 1〜4。公式のテストは使わない）。課題の名前でなく、単位の頭の /app のビルドの印で行を選ぶ。Python は pyflakes の未定義の名と構文の誤りの新しい検出だけ（pyflakes_diff。.py のある木に足す）と、変わったテストの pytest（群 1。単位の始まりから落ちていた項目は押し返さない）。Go はコンパイル（go build と、テストのコンパイルだけの go test -run '^$'。go vet の警告は数えない：正解のコードにも stringintconv の警告が出た、2026-11-26。-vet=off）と変わったパッケージのテスト。ビルドの行（build: true）は差で読まず、単位の頭の秒の factor 倍（min_s〜max_s）を時間の上限にする。cargo・cmake・maven・gradle・make・autotools・scripts の行は dev に無く、実際のコンテナでの確認は S3c の利用枠 0（0b）で行う。合格した段の通った項目（pytest の項目）は非退行の検査として次の段から積む",
+    "max_depth": 2,
+    "skip_dirs": [".git", "vendor", "node_modules", "third_party", "target", "build", "dist"],
+    "timeout": {"factor": 3, "min_s": 300, "max_s": 1800},
+    "rows": [
+      {"id": "go", "markers": ["go.mod"], "checks": [
+        {"id": "build", "kind": "cmd", "target": ["go", "build", "./..."], "build": true},
+        {"id": "compile_tests", "kind": "cmd", "target": ["go", "test", "-vet=off", "-count=1", "-run", "^$", "./..."], "build": true},
+        {"id": "tests", "kind": "cmd", "target": ["go", "test", "-vet=off", "-count=1", "{changed_dirs:*_test.go}"]}]},
+      {"id": "python", "markers": ["pyproject.toml", "setup.py", "setup.cfg"], "checks": [
+        {"id": "tests", "kind": "pytest", "target": ["changed"]}]},
+      {"id": "cargo", "markers": ["Cargo.toml"], "checks": [
+        {"id": "build", "kind": "cmd", "target": ["env", "CARGO_TARGET_DIR=/tmp/harness-gate/cargo", "cargo", "build", "--offline", "--quiet"], "build": true},
+        {"id": "compile_tests", "kind": "cmd", "target": ["env", "CARGO_TARGET_DIR=/tmp/harness-gate/cargo", "cargo", "test", "--offline", "--quiet", "--no-run"], "build": true}]},
+      {"id": "cmake", "markers": ["CMakeLists.txt"], "checks": [
+        {"id": "build", "kind": "cmd", "target": ["sh", "-c", "cmake -S . -B /tmp/harness-gate/cmake {cmake_cache_args} > /dev/null && cmake --build /tmp/harness-gate/cmake --parallel 4"], "build": true}]},
+      {"id": "maven", "markers": ["pom.xml"], "checks": [
+        {"id": "build", "kind": "cmd_copy", "target": ["mvn", "-o", "-q", "-DskipTests", "test-compile"], "build": true}]},
+      {"id": "gradle", "markers": ["build.gradle", "build.gradle.kts"], "checks": [
+        {"id": "build", "kind": "cmd_copy", "target": ["sh", "-c", "if [ -x ./gradlew ]; then ./gradlew --offline -q testClasses; else gradle --offline -q testClasses; fi"], "build": true}]},
+      {"id": "make", "markers": ["Makefile", "GNUmakefile", "makefile"], "checks": [
+        {"id": "build", "kind": "cmd_copy", "target": ["make", "-j4"], "build": true}]},
+      {"id": "autotools", "markers": ["configure"], "checks": [
+        {"id": "build", "kind": "cmd_copy", "target": ["sh", "-c", "./configure > /dev/null && make -j4"], "build": true}]},
+      {"id": "scripts", "markers": [], "checks": [
+        {"id": "sh_syntax", "kind": "cmd", "target": ["sh", "-c", "command -v bash > /dev/null || exit 0; for f; do bash -n \"$f\" || exit 1; done", "_", "{changed:*.sh}"]},
+        {"id": "js_syntax", "kind": "cmd", "target": ["sh", "-c", "command -v node > /dev/null || exit 0; for f; do node --check \"$f\" || exit 1; done", "_", "{changed:*.js}"]},
+        {"id": "rb_syntax", "kind": "cmd", "target": ["sh", "-c", "command -v ruby > /dev/null || exit 0; for f; do ruby -c \"$f\" > /dev/null || exit 1; done", "_", "{changed:*.rb}"]},
+        {"id": "php_syntax", "kind": "cmd", "target": ["sh", "-c", "command -v php > /dev/null || exit 0; for f; do php -l \"$f\" > /dev/null || exit 1; done", "_", "{changed:*.php}"]}]}
     ]
   },
   "check_timeout_s": 300,
-  "_pyflakes_comment": "pyflakes の API を走らせる Python（ホストの WSL。uv のキャッシュの pyflakes 4.1.0 をオフラインで使う。スクリプトは harness/ms_run.py の PYFLAKES_SCRIPT を標準入力で渡す）",
+  "_pyflakes_comment": "pyflakes の API を走らせる Python（ホストの WSL。uv のキャッシュの pyflakes 4.1.0 をオフラインで使う。スクリプトは harness/ms_adapter.py の PYFLAKES_SCRIPT を標準入力で渡す）",
   "pyflakes": ["/root/scb_0b/uvenv/bin/uv", "run", "--offline", "--quiet", "--no-project", "--with", "pyflakes==4.1.0", "python", "-I", "-"]
 }

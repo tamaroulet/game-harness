@@ -5,7 +5,8 @@
 - 実行環境のアダプタ：verify(checks) -> [CheckResult]。検査の手順（Check の並び）を走らせ、決まった形で返す。
   任意の口（無ければその部品を使わない）：fingerprint()（作業場の状態の SHA-256。同じ差分の連続の検知）・changes()（単位の
   始まりからの変更の範囲）・checkpoint(label) と restore(label)（確定とロールバック）・write_handoff(text, data)（構造化の
-  引き継ぎを作業場に置く）・guard(checks) と protects（守る検査の元のファイルを記録し、kind "protect" の検査で改変を見る）
+  引き継ぎを作業場に置く。ファイルの名は data["file"]）・guard(checks) と protects（守る検査の元のファイルを記録し、kind
+  "protect" の検査で改変を見る）・first_pass(unit)（第 1 関門を初めて通った時点の作業場を、押し返しの前の記録として残す）
 - エージェントの実行口：start(prompt, budget_s) -> Turn と send(text, budget_s) -> Turn。会話を始める・続ける。
   Turn は、その呼び出しの利用量と、CLI が報告したモデルを持つ
 - 第 2 関門（差し替え口）：prepare(ledger, checks) -> [Check]。第 1 関門を初めて通った区切りの出口で 1 回だけ呼び、外からの
@@ -28,7 +29,8 @@
 - stop_rules：H_stop_1 の発火の線（StopWatch）
 - second_gate：第 2 関門
 - Chain：context（単位の間の文脈）・rollback（落ちた単位を始まりに戻す）・halt_on_stop（合格せずに止まった単位で列を止め、
-  人の裁定を待つ）
+  人の裁定を待つ）・second_stack（合格した単位で通った第 2 関門の検査を、後の単位の非退行の関門に積む regress（設計 §4-2）か、
+  積まずに記録だけにする record か）・handoff_file（構造化の引き継ぎのファイルの名。ベンチが作業場に置くファイルと分ける）
 """
 import copy
 import hashlib
@@ -48,10 +50,14 @@ GATE, REGRESSION, PROTECT, SECOND = "gate", "regression", "protect", "second"
 ROLES = (GATE, REGRESSION, PROTECT, SECOND)
 PROTECT_ID = "protect"
 # 単位の間の文脈：continue＝同じ会話に次の単位のプロンプトを送る（Harbor の --resume-trajectory に当たる）・handoff＝新しい
-# 会話に、ハーネスが検査の記録から作る構造化の引き継ぎ（WORKSPACE_HANDOFF.md と進捗の JSON）を添える・fresh＝新しい会話だけ
+# 会話に、ハーネスが検査の記録から作る構造化の引き継ぎ（HANDOFF_FILE と進捗の JSON）を添える・fresh＝新しい会話だけ
 # （Harbor の既定）
 CONTEXTS = ("continue", "handoff", "fresh")
-HANDOFF_FILE = "WORKSPACE_HANDOFF.md"
+# 既定の名。ベンチが作業場に同じ名のファイルを置くことがある（Multi-step SWE の ooxml は段ごとに WORKSPACE_HANDOFF.md を同梱
+# する）ので、ハーネスのファイルは別の名にし、Chain の handoff_file で変えられるようにする（2026-11-27 の S3b の直し）
+HANDOFF_FILE = "HARNESS_HANDOFF.md"
+STACKS = ("regress", "record")   # 第 2 関門の検査の後の単位への積み方（Chain の second_stack）
+UNVERIFIED = "unverified"        # 検査の結びついていない要件の状態（関門の結果で決まらない）
 H_STOP = "h_stop_1"
 UNMET_STOPS = (H_STOP, "max_rounds", "budget", INFRA)   # 合格せずに止まり、人の再開の要約を残す止まり方
 CHOICES = ("discard", "fix_and_resume", "change_spec")   # H_stop_1 の後に人が選ぶもの（破棄・修正して再開・仕様の変更）
@@ -140,10 +146,12 @@ class Turn:
 
 @dataclass
 class Unit:
-    """積み重ねの 1 単位：台帳・プロンプト・この単位で改廃する非退行の検査（supersede。「検査の id」か「検査の id::項目」）。"""
+    """積み重ねの 1 単位：台帳・プロンプト・この単位で改廃する非退行の検査（supersede。「検査の id」か「検査の id::項目」）。
+    ledger_text が空でなければ、show_ledger のときに render_ledger の代わりに添える（上流の台帳の層が作る表示）。"""
     ledger: Ledger
     prompt: str
     supersedes: list = field(default_factory=list)
+    ledger_text: str = ""
 
 
 # ---------------------------------------------------------------- 合否
@@ -195,10 +203,14 @@ def failing_count(checks, results):
 
 
 def update_ledger(ledger, results):
-    """台帳の状態を、関門の結果だけで決め直す（open に戻ることもある。infra は open）。"""
+    """台帳の状態を、関門の結果だけで決め直す（open に戻ることもある。infra は open）。検査の結びついていない要件は
+    unverified（関門の結果では決まらない。引き継ぎの文に落ちている要件として並べない）。"""
     by_id = {r.id: r for r in results}
     for req in ledger.requirements:
-        done = bool(req.checks)
+        if not req.checks:
+            req.status = UNVERIFIED
+            continue
+        done = True
         for ref in req.checks:
             cid, _, item = ref.partition("::")
             res = by_id.get(cid)
@@ -213,9 +225,10 @@ def update_ledger(ledger, results):
 
 def render_ledger(ledger):
     """はじめのプロンプトに添える台帳（エージェント向けの英文）。状態の欄は関門の結果で決まることを書く。"""
-    lines = ["Requirements ledger for this task (status is set only by the harness's verification runs):"]
+    lines = ["Requirements ledger for this task (status is set only by the harness's verification runs; "
+             "[?] = no harness check is attached):"]
     for req in ledger.requirements:
-        mark = "x" if req.status == "done" else " "
+        mark = {"done": "x", UNVERIFIED: "?"}.get(req.status, " ")
         lines.append(f"- [{mark}] {req.id} ({req.source}): {req.text}")
     lines.append("Verification steps the harness runs after each of your turns:")
     for c in ledger.checks:
@@ -399,7 +412,7 @@ def _cover(checks, ids):
 
 def run_unit(port, adapter, ledger, prompt, *, expected_model, budget_s, gate=True, show_ledger=False,
              max_rounds=4, clock=time.monotonic, opening="start", checks=None, second_gate=None, second_checks=None,
-             stop_rules=None, infra_retries=1, protect=True):
+             stop_rules=None, infra_retries=1, protect=True, ledger_text=""):
     """1 つの単位を 1 つの会話で進める周回。返すのは記録（JSON にできる dict）。
 
     手順：プロンプト（show_ledger なら台帳を添える）を opening（start＝新しい会話・send＝今の会話の続き）で送る → ターンが
@@ -410,6 +423,8 @@ def run_unit(port, adapter, ledger, prompt, *, expected_model, budget_s, gate=Tr
     止まる理由（stop）：pass・no_gate・max_rounds・budget・agent_error・model_mismatch・infra・h_stop_1。
     合格せずに止まった単位（UNMET_STOPS）には、人の再開の要約（resume）を付ける。
     protect を切ると、固めた検査の元のファイルを守らない（改廃の宣言の出どころが無い間の比較条件。Chain の protect）。
+    第 1 関門を初めて通ったとき（第 2 関門の prepare の前）に、アダプタの first_pass(unit) を 1 回だけ呼ぶ（押し返しの前の
+    作業場の記録。台帳と第 1 関門だけの寄与と、第 2 関門の寄与を後から切り分けるため）。
     """
     if opening not in ("start", "send"):
         raise ValueError(f"opening が違う: {opening!r}")
@@ -430,8 +445,9 @@ def run_unit(port, adapter, ledger, prompt, *, expected_model, budget_s, gate=Tr
         return budget_s - (clock() - t0)
 
     watch = StopWatch(stop_rules, _optional(adapter, "fingerprint") if gate else None)
-    text = prompt + ("\n\n" + render_ledger(ledger) if show_ledger else "")
+    text = prompt + ("\n\n" + (ledger_text or render_ledger(ledger)) if show_ledger else "")
     turn = (port.start if opening == "start" else port.send)(text, left())
+    first_seen = frozen
     while True:
         rnd = {"turn": asdict(turn), "verify": None, "verdict": None, "passed": None}
         record["rounds"].append(rnd)
@@ -447,6 +463,9 @@ def run_unit(port, adapter, ledger, prompt, *, expected_model, budget_s, gate=Tr
         rnd["fingerprint"] = _optional(adapter, "fingerprint")
         run = checks + second
         results, v, retried = verify_checks(adapter, run, infra_retries)
+        if v == PASS and not first_seen:
+            first_seen = True
+            rnd["first_pass"] = _optional(adapter, "first_pass", ledger.unit)
         if v == PASS and not frozen and second_gate is not None:
             frozen = True
             second = _freeze(second_gate.prepare(ledger, run), ledger.unit, {c.id for c in run})
@@ -534,21 +553,21 @@ def confirm(regression, checks, results, unit):
     return added
 
 
-def render_handoff(records, regression, retired):
+def render_handoff(records, regression, retired, file=HANDOFF_FILE):
     """構造化の引き継ぎ（エージェント向けの英文と、進捗の JSON）。中身はハーネスの検査の記録だけから作る（実装役の宣言は
-    入れない）。"""
+    入れない）。落ちている要件として並べるのは、検査が結びついて落ちている要件（open）だけ（unverified は並べない）。"""
     units = []
     for rec in records:
         unmet = [{"check": u["check"], "role": u["role"], "failing": u["failing"][:10], "n_failing": u["n_failing"],
                   "errors": (u.get("errors") or [])[:3]}
                  for u in (rec.get("resume") or {}).get("unmet", [])]
         units.append({"unit": rec["unit"], "decision": rec["decision"], "stop": rec["stop"], "turns": len(rec["rounds"]),
-                      "open_requirements": [r["id"] for r in rec["ledger"]["requirements"] if r["status"] != "done"],
+                      "open_requirements": [r["id"] for r in rec["ledger"]["requirements"] if r["status"] == "open"],
                       "unmet": unmet})
-    data = {"file": HANDOFF_FILE, "units": units,
+    data = {"file": file, "units": units,
             "regression": [{"id": c.id, "kind": c.kind, "items": len(c.items), "origin": c.origin} for c in regression],
             "retired": [r for r in retired if r.get("found")]}
-    lines = [f"Harness handoff ({HANDOFF_FILE}). Written by the harness from its verification records of the previous "
+    lines = [f"Harness handoff ({file}). Written by the harness from its verification records of the previous "
              "steps; the previous conversation is not carried over.", "Previous steps:"]
     for u in units:
         lines.append(f"- {u['unit']}: {u['decision']} (stop: {u['stop']}, turns: {u['turns']})")
@@ -575,19 +594,25 @@ class Chain:
       残して次へ進む（ベンチの走り）
     - 単位の間の文脈は context（CONTEXTS）
     - protect を切ると、積んだ項目と固めた検査の元のファイルを守らない（項目の合否は見続ける）。後の単位が前の単位のテストを
-      仕様として書き換えるベンチで、改廃（supersede）の宣言の出どころ（上流の台帳）が無い間の比較条件"""
+      仕様として書き換えるベンチで、改廃（supersede）の宣言の出どころ（上流の台帳）が無い間の比較条件
+    - second_stack が record なら、合格した単位で通った第 2 関門の検査を非退行の関門に積まず、recorded_second に残す（後の
+      単位では押し返さず、実装役に見せない。呼ぶ側が段の終わりに当てて記録する）"""
 
     def __init__(self, port, adapter, *, expected_model, context="continue", gate=True, show_ledger=False,
                  max_rounds=4, stop_rules=None, second_gate=None, rollback=False, halt_on_stop=True,
-                 infra_retries=1, protect=True, clock=time.monotonic):
+                 infra_retries=1, protect=True, clock=time.monotonic, second_stack="regress",
+                 handoff_file=HANDOFF_FILE):
         if context not in CONTEXTS:
             raise ValueError(f"context が違う: {context!r}（{CONTEXTS}）")
+        if second_stack not in STACKS:
+            raise ValueError(f"second_stack が違う: {second_stack!r}（{STACKS}）")
         self.port, self.adapter, self.second_gate = port, adapter, second_gate
         self.context, self.rollback, self.halt_on_stop, self.protect = context, rollback, halt_on_stop, protect
+        self.second_stack, self.handoff_file = second_stack, handoff_file
         self.opts = {"expected_model": expected_model, "gate": gate, "show_ledger": show_ledger,
                      "max_rounds": max_rounds, "stop_rules": stop_rules, "infra_retries": infra_retries,
                      "protect": protect, "clock": clock}
-        self.regression, self.retired, self.records = [], [], []
+        self.regression, self.retired, self.records, self.recorded_second = [], [], [], []
         self.halted = None
 
     def _protect(self):
@@ -607,14 +632,15 @@ class Chain:
         if k > 1 and self.context == "continue":
             opening = "send"
         elif k > 1 and self.context == "handoff":
-            text, data = render_handoff(self.records, self.regression, self.retired)
+            text, data = render_handoff(self.records, self.regression, self.retired, self.handoff_file)
             _optional(self.adapter, "write_handoff", text, data)
             prompt = unit.prompt + "\n\n" + text
-            handoff = {"chars": len(text), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+            handoff = {"file": self.handoff_file, "chars": len(text),
+                       "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
         regression_in = [c.id for c in self.regression]
         rec = run_unit(self.port, self.adapter, unit.ledger, prompt, budget_s=budget_s, opening=opening,
                        checks=list(unit.ledger.checks) + self.regression + self._protect(),
-                       second_gate=self.second_gate, **self.opts)
+                       second_gate=self.second_gate, ledger_text=unit.ledger_text, **self.opts)
         rec["chain"] = {"k": k, "context": self.context, "opening": opening, "retired": retired, "handoff": handoff,
                         "regression_in": regression_in}
         self._settle(unit, rec)
@@ -624,7 +650,14 @@ class Chain:
         uid, ch = unit.ledger.unit, rec["chain"]
         if rec["decision"] == "pass":
             seen = _rounds_results(rec["rounds"])
-            checks = list(unit.ledger.checks) + [Check(**d) for d in rec["second_checks"]]
+            second = [Check(**d) for d in rec["second_checks"]]
+            if self.second_stack == "record":
+                last = seen[-1][2]
+                kept = [c for c in second if check_status(c, last.get(c.id)) == PASS]
+                self.recorded_second += kept
+                ch["second_recorded"] = [c.id for c in kept]
+                second = []
+            checks = list(unit.ledger.checks) + second
             added = confirm(self.regression, checks, list(seen[-1][2].values()), uid)
             _optional(self.adapter, "checkpoint", f"{uid}:confirmed")
             if added and self.protect and getattr(self.adapter, "protects", False):
@@ -668,7 +701,7 @@ class Chain:
         rec = run_unit(self.port, self.adapter, unit.ledger, note, budget_s=budget_s, opening="send",
                        checks=list(unit.ledger.checks) + self.regression + self._protect(),
                        second_gate=self.second_gate, second_checks=second if prev["second_checks"] else None,
-                       **self.opts)
+                       ledger_text=unit.ledger_text, **self.opts)
         rec["chain"] = {"k": len(self.records) + 1, "context": self.context, "opening": "send", "retired": retired,
                         "handoff": None, "regression_in": regression_in, "resume": entry}
         self._settle(unit, rec)

@@ -421,7 +421,8 @@ class ChainTests(unittest.TestCase):
         r2 = ch.run(unit("u2"), 3600)
         self.assertEqual([s[0] for s in port.sent], ["start", "start"])
         text = port.sent[1][1]
-        self.assertTrue(text.startswith("step u2\n\nHarness handoff (WORKSPACE_HANDOFF.md)"))
+        self.assertTrue(text.startswith("step u2\n\nHarness handoff (HARNESS_HANDOFF.md)"),
+                        "ベンチが作業場に置く WORKSPACE_HANDOFF.md と名を分ける（S3b の直し）")
         self.assertIn("- u1: pass (stop: pass, turns: 1)", text)
         self.assertIn("- u1:C1 [tests]: 2 items", text)
         for word in ("please", "must", "should", "make sure"):
@@ -543,6 +544,60 @@ class ChainTests(unittest.TestCase):
     def test_unknown_context_is_refused(self):
         with self.assertRaises(ValueError):
             core.Chain(FakePort([]), ScriptAdapter([{}]), expected_model=MODEL, context="summary")
+        with self.assertRaises(ValueError):
+            core.Chain(FakePort([]), ScriptAdapter([{}]), expected_model=MODEL, second_stack="drop")
+
+    def test_handoff_file_name_is_a_chain_argument(self):
+        port = FakePort([turn(), turn()])
+        ad = ScriptAdapter([{"C1": C1_PASS, "C2": C2_PASS, "u1:C1": C1_PASS}])
+        ch = self.chain(port, ad, context="handoff", handoff_file="X_HANDOFF.md")
+        ch.run(unit("u1"), 3600)
+        r2 = ch.run(unit("u2"), 3600)
+        written = [c for c in ad.calls if c[0] == "write_handoff"][0]
+        self.assertEqual(written[2]["file"], "X_HANDOFF.md")
+        self.assertTrue(written[1].startswith("Harness handoff (X_HANDOFF.md)"))
+        self.assertEqual(r2["chain"]["handoff"]["file"], "X_HANDOFF.md")
+        self.assertNotEqual(core.HANDOFF_FILE, "WORKSPACE_HANDOFF.md")
+
+    def test_second_checks_stack_as_regression_or_are_only_recorded(self):
+        g1 = core.Check("G1", "second", ["d", "G1"])
+        g1_pass = R("G1", "pass", passed=["G1"])
+        for mode in ("regress", "record"):
+            port = FakePort([turn(), turn()])
+            ad = ScriptAdapter([{"C1": C1_PASS, "C2": C2_PASS, "G1": g1_pass, "u1:C1": C1_PASS, "u1:G1": g1_pass}])
+            ch = self.chain(port, ad, second_gate=SecondGate([g1]), second_stack=mode)
+            r1 = ch.run(unit("u1"), 3600)
+            ch.run(unit("u2"), 3600)
+            if mode == "regress":
+                self.assertEqual(r1["chain"]["regression_added"], ["u1:C1", "u1:G1"])
+                self.assertTrue(any("u1:G1" in a for a in ad.asked), "後の単位の非退行の関門に積む（設計 §4-2）")
+                self.assertEqual(ch.recorded_second, [])
+            else:
+                self.assertEqual(r1["chain"]["regression_added"], ["u1:C1"])
+                self.assertEqual(r1["chain"]["second_recorded"], ["G1"])
+                self.assertFalse(any("u1:G1" in a for a in ad.asked), "記録だけ：後の単位では当てず、押し返さない")
+                self.assertEqual([(c.id, c.origin) for c in ch.recorded_second], [("G1", "u1"), ("G1", "u2")])
+
+    def test_first_pass_snapshot_once_and_ledger_text_and_unverified(self):
+        class Snap(ScriptAdapter):
+            def first_pass(self, unit):
+                self.calls.append(("first_pass", unit))
+                return {"saved": unit}
+        port = FakePort([turn(), turn()])
+        g1 = core.Check("G1", "second", ["d", "G1"])
+        g1_fail = R("G1", "fail", failed=["G1"], errors=["G1: counterexample"])
+        ad = Snap([{"C1": C1_PASS, "C2": C2_PASS, "G1": g1_fail}, {"C1": C1_PASS, "C2": C2_PASS, "G1": g1_fail},
+                   {"C1": C1_PASS, "C2": C2_PASS, "G1": R("G1", "pass", passed=["G1"])}])
+        lg = unit_ledger()
+        lg.requirements.append(core.Requirement("R2", "I:1-2", "no check attached", []))
+        rec = run(port, ad, lg, second_gate=SecondGate([g1]), show_ledger=True, ledger_text="LEDGER-VIEW")
+        self.assertEqual([c for c in ad.calls if c[0] == "first_pass"], [("first_pass", "u1")], "押し返しの前の 1 回だけ")
+        self.assertEqual(rec["rounds"][0]["first_pass"], {"saved": "u1"})
+        self.assertTrue(port.sent[0][1].endswith("LEDGER-VIEW"))
+        self.assertEqual({r["id"]: r["status"] for r in rec["ledger"]["requirements"]}, {"R1": "done", "R2": "unverified"})
+        self.assertIn("[?] R2", core.render_ledger(core.Ledger.from_dict(rec["ledger"])))
+        text, data = core.render_handoff([rec], [], [])
+        self.assertEqual(data["units"][0]["open_requirements"], [], "検査の無い要件は落ちている要件として並べない")
 
 
 if __name__ == "__main__":

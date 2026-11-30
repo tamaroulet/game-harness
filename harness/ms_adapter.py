@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -24,7 +25,9 @@ import sandbox  # noqa: E402
 
 WORKDIR = "/app"
 PROGRESS_FILE = "harness_progress.json"
-HARNESS_FILES = (core.HANDOFF_FILE, PROGRESS_FILE)      # ハーネスが作業場に置くファイル（採点の写しと状態の SHA-256 から除く）
+# ハーネスが作業場に置くファイル（採点の写しと状態の SHA-256 から除く）。課題が同梱する WORKSPACE_HANDOFF.md とは別の名
+# （core.HANDOFF_FILE。2026-11-27 の S3b の直し）なので、課題のファイルは作業場と採点の写しに残る
+HARNESS_FILES = (core.HANDOFF_FILE, PROGRESS_FILE)
 SKIP_DIRS = (".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
 
 
@@ -152,6 +155,14 @@ def is_test_file(path):
     return any(fnmatch.fnmatch(os.path.basename(path), g) for g in TEST_GLOBS)
 
 
+def outside(path, skip_dirs):
+    """ビルドの出力と依存の置き場（skip_dirs の名のディレクトリと *.egg-info）の下のファイルか。第 1 関門の差の読みから外す
+    （pandas の S3a の 1 段目の成果物で、実装役のビルドが build/lib の下に古いソースとテストの写しを残し、pyflakes の新しい
+    検出と、同じ名のテストの集めの誤りを生んだ。採点の静的な検査も build を除く。2026-11-27 の再生で実測）。"""
+    parts = path.split("/")[:-1]
+    return any(d in skip_dirs or d.endswith(".egg-info") for d in parts)
+
+
 # ---------------------------------------------------------------- 実行環境のアダプタ（制御核の関門）
 
 class InfraError(RuntimeError):
@@ -174,16 +185,26 @@ class MsAdapter:
     - cmd：target のコマンドを /app で走らせ、終わりの符号 0 なら合格。{changed:GLOB}・{changed_dirs:GLOB} を置き換える
       （置き換えが空なら走らせずに合格）
     - protect：guard で記録した、守る検査の元のファイル（pytest の項目のファイル）の SHA-256 が変わっていないこと
-    コンテナが動いていない・docker の操作が落ちたら infra。検査の時間切れは落ち（押し返す。設計 §5-1 の時間の予算）。"""
+    - cmd_copy：cmd と同じだが、/app の写し（/tmp の下。実装役の uid）で走らせ、走らせた後に消す（木の中にビルドの出力を書く
+      道具。maven・gradle・make。関門は /app を変えない）
+    - second：第 2 関門の固めた検査（harness/ms_second.py の verify_second。/app の写しで、まとめて走らせる）
+    コンテナが動いていない・docker の操作が落ちたら infra。検査の時間切れは落ち（押し返す。設計 §5-1 の時間の予算）。
+    検査の前と後の /app の一覧を比べ、検査が /app を変えたら notes に残す（関門は /app を変えない）。
+    keep_head なら、単位の頭の /app を tar で置き場に残す（第 2 関門の $HEAD_ROOT）。first_pass は、第 1 関門を初めて通った
+    時点の /app を採点の写しと同じ除き方で tar に残す（押し返しの前の記録）。"""
 
-    KINDS = ("pyflakes_diff", "pytest", "cmd", "protect")
+    KINDS = ("pyflakes_diff", "pytest", "cmd", "cmd_copy", "protect", "second")
     protects = True
 
-    def __init__(self, box, sbx, out_dir, *, pyflakes_cmd=None, check_timeout_s=300, keep_checkpoints=False):
+    def __init__(self, box, sbx, out_dir, *, pyflakes_cmd=None, check_timeout_s=300, keep_checkpoints=False,
+                 harness_files=HARNESS_FILES, art_exclude=(), keep_head=False, skip_dirs=()):
         self.box, self.sbx, self.out_dir = box, sbx, Path(out_dir)
         self.pyflakes_cmd, self.timeout, self.keep = list(pyflakes_cmd or []), int(check_timeout_s), keep_checkpoints
         self.unit, self.start, self.base_flakes, self.base_failed = None, {}, collections.Counter(), set()
         self.guarded, self.guard_map, self.ckpt, self.notes = {}, {}, {}, []
+        self.harness_files, self.art_exclude, self.keep_head = tuple(harness_files), list(art_exclude), keep_head
+        self.k, self.head_tar, self.second_round_s, self.first_passes = None, None, 300, {}
+        self.skip_dirs = set(skip_dirs)
 
     # ---- docker の操作
     def _exec(self, argv, *, user=None, timeout=None, input_bytes=None, env=None):
@@ -203,7 +224,7 @@ class MsAdapter:
 
     def manifest(self):
         prune = " -o ".join(f"-name {d}" for d in SKIP_DIRS)
-        skip = " ".join(f"! -name {n}" for n in HARNESS_FILES + ("'*.pyc'",))
+        skip = " ".join(f"! -name {n}" for n in self.harness_files + ("'*.pyc'",))
         script = (f"cd {WORKDIR} && find . \\( {prune} \\) -prune -o -type f {skip} -print0 | sort -z | "
                   "xargs -0 -r sha256sum")
         code, out, err = self._exec(["bash", "-c", script], user=0, timeout=600)
@@ -240,10 +261,13 @@ class MsAdapter:
         pytest があれば始まりのテストのファイル全部を走らせて落ちていた項目）。基準が取れなければ空にして notes に残す。"""
         self.unit, self.start = name, self.manifest()
         self.base_flakes, self.base_failed = collections.Counter(), set()
+        if self.keep_head:
+            self.save_head(name)
         if any(c.kind == "pyflakes_diff" for c in checks):
-            self.base_flakes = self._flakes(sorted(p for p in self.start if p.endswith(".py")))
+            self.base_flakes = self._flakes(sorted(p for p in self.start if p.endswith(".py")
+                                                   and not outside(p, self.skip_dirs)))
         if any(c.kind == "pytest" and c.target == ["changed"] for c in checks):
-            files = sorted(p for p in self.start if is_test_file(p))
+            files = sorted(p for p in self.start if is_test_file(p) and not outside(p, self.skip_dirs))
             note = {"unit": name, "baseline_test_files": len(files)}
             if files:
                 t0 = time.time()
@@ -257,6 +281,34 @@ class MsAdapter:
                     note["error"] = str(e)[:200] or "timeout"
                 note["seconds"] = round(time.time() - t0, 1)
             self.notes.append(note)
+
+    def _tar(self, dest, exclude):
+        """/app を exclude とハーネスのファイルを除いて tar にし、ホストの dest に書く。バイト数を返す。"""
+        ex = [a for e in list(exclude) + list(self.harness_files) for a in ("--exclude", e)]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with open(dest, "wb") as f:
+            p = subprocess.run(["docker", "exec", "--user", "0:0", self.box, "tar", "-C", WORKDIR, "-cf", "-"] + ex + ["."],
+                               stdout=f, stderr=subprocess.PIPE, timeout=1800)
+        if p.returncode != 0:
+            raise InfraError(f"/app の tar が落ちた (rc={p.returncode}): {p.stderr[-200:]!r}")
+        return dest.stat().st_size
+
+    def save_head(self, name):
+        """単位の頭の /app を残す（第 2 関門の $HEAD_ROOT と検証役の入力）。"""
+        self.head_tar = self.out_dir / "heads" / (re.sub(r"[^A-Za-z0-9._-]", "_", name) + ".tar")
+        n = self._tar(self.head_tar, self.art_exclude)
+        self.notes.append({"unit": name, "head_tar_bytes": n})
+
+    def first_pass(self, unit):
+        """第 1 関門を初めて通った時点の /app（押し返しの前）を、採点の写しと同じ除き方で残す。"""
+        try:
+            path = self.out_dir / f"s{self.k}_firstpass_art.tar"
+            n = self._tar(path, self.art_exclude)
+        except (InfraError, subprocess.TimeoutExpired, OSError) as e:
+            self.first_passes[unit] = {"error": str(e)[:200]}
+            return self.first_passes[unit]
+        self.first_passes[unit] = {"tar": path.name, "bytes": n}
+        return self.first_passes[unit]
 
     def fingerprint(self):
         try:
@@ -287,7 +339,7 @@ class MsAdapter:
             return
         path = self.out_dir / "ckpt" / (re.sub(r"[^A-Za-z0-9._-]", "_", label) + ".tar")
         path.parent.mkdir(parents=True, exist_ok=True)
-        ex = [a for e in HARNESS_FILES for a in ("--exclude", e)]
+        ex = [a for e in self.harness_files for a in ("--exclude", e)]
         with open(path, "wb") as f:
             p = subprocess.run(["docker", "exec", "--user", "0:0", self.box, "tar", "-C", WORKDIR, "-cf", "-"] + ex + ["."],
                                stdout=f, stderr=subprocess.PIPE, timeout=1800)
@@ -310,8 +362,12 @@ class MsAdapter:
         self.notes.append({"restore": label, "done": True})
 
     def write_handoff(self, text, data):
-        """構造化の引き継ぎを作業場の頭に置く（root の持ち物・読み取りだけ。採点の写しからは除く）。写しを置き場に残す。"""
-        body = {core.HANDOFF_FILE: text, PROGRESS_FILE: json.dumps(data, ensure_ascii=False, indent=1)}
+        """構造化の引き継ぎを作業場の頭に置く（root の持ち物・読み取りだけ。採点の写しからは除く）。写しを置き場に残す。
+        ファイルの名は data["file"]（制御核の Chain の handoff_file）。ハーネスのファイルの名の外は書かない。"""
+        name = data.get("file") or core.HANDOFF_FILE
+        if name not in self.harness_files:
+            raise InfraError(f"引き継ぎのファイルの名 {name} がハーネスのファイル {self.harness_files} に無い")
+        body = {name: text, PROGRESS_FILE: json.dumps(data, ensure_ascii=False, indent=1)}
         for name, content in body.items():
             code, _, err = self._exec(["bash", "-c", f"cat > {WORKDIR}/{name} && chmod 444 {WORKDIR}/{name}"], user=0,
                                       timeout=60, input_bytes=content.encode("utf-8"))
@@ -326,9 +382,12 @@ class MsAdapter:
             cur = self.manifest()
         except (InfraError, subprocess.TimeoutExpired) as e:
             return [core.CheckResult(c.id, status=core.INFRA, summary=str(e)[:300]) for c in checks]
-        changed = sorted(p for p in cur if self.start.get(p) != cur[p])
+        changed = sorted(p for p in cur if self.start.get(p) != cur[p] and not outside(p, self.skip_dirs))
         out = []
+        second = [c for c in checks if c.kind == "second"]
         for c in checks:
+            if c.kind == "second":
+                continue
             t0 = time.time()
             try:
                 r = getattr(self, "_k_" + c.kind)(c, cur, changed)
@@ -340,6 +399,17 @@ class MsAdapter:
                 r = core.CheckResult(c.id, status=core.INFRA, summary=str(e)[:300])
             r.seconds = round(time.time() - t0, 1)
             out.append(r)
+        if second:
+            import ms_second
+            out += ms_second.verify_second(self, second)
+        try:
+            after = self.manifest()
+        except (InfraError, subprocess.TimeoutExpired):
+            after = cur
+        if after != cur:
+            added, modified, deleted = diff_manifest(cur, after)
+            self.notes.append({"unit": self.unit, "checks_changed_app": {"added": added[:10], "modified": modified[:10],
+                                                                         "deleted": deleted[:10]}})
         return out
 
     def _k_pyflakes_diff(self, c, cur, changed):
@@ -428,6 +498,30 @@ class MsAdapter:
         tail = [line for line in text.strip().splitlines() if line.strip()][-core.FEEDBACK_ITEMS:]
         return core.CheckResult(c.id, status=core.FAIL, failed=[c.id], errors=tail or [f"{c.id}: rc={code}"],
                                 summary=f"rc={code} ({' '.join(argv)[:120]})", raw=text[-2000:])
+
+    def _k_cmd_copy(self, c, cur, changed):
+        """cmd を /app の写しで走らせる（木の中にビルドの出力を書く道具のため）。写しは走らせた後に消す。"""
+        argv = expand(c.target, changed)
+        if argv is None:
+            return core.CheckResult(c.id, status=core.PASS, summary="no changed files to check")
+        area = f"/tmp/harness-gate-copy-{os.getpid()}-{int(time.time() * 1000)}"
+        uid = int(self.sbx["uid"])
+        code, _, err = self._exec(["bash", "-c", f"rm -rf {area} && cp -a {WORKDIR} {area} && chown -R {uid}:{uid} {area}"],
+                                  user=0, timeout=900)
+        if code != 0:
+            raise InfraError(f"/app の写しが作れない (rc={code}): {err.decode('utf-8', 'replace')[-200:]}")
+        try:
+            script = f"cd {area} && " + " ".join(shlex.quote(a) for a in argv)
+            code, out, err = self._exec(["bash", "-c", script])
+        finally:
+            self._exec(["bash", "-c", f"rm -rf {area}"], user=0, timeout=900)
+        text = out.decode("utf-8", "replace") + err.decode("utf-8", "replace")
+        if code == 0:
+            return core.CheckResult(c.id, status=core.PASS, summary=f"rc=0 in a copy ({' '.join(argv)[:120]})",
+                                    raw=text[-2000:])
+        tail = [line for line in text.strip().splitlines() if line.strip()][-core.FEEDBACK_ITEMS:]
+        return core.CheckResult(c.id, status=core.FAIL, failed=[c.id], errors=tail or [f"{c.id}: rc={code}"],
+                                summary=f"rc={code} in a copy ({' '.join(argv)[:120]})", raw=text[-2000:])
 
     def _k_protect(self, c, cur, changed):
         paths = sorted({p for cid in c.target for p in self.guard_map.get(cid, [])})
