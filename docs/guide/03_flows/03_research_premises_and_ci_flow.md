@@ -1,94 +1,76 @@
-# 処理フロー（3）：外部調査・前提管理および開発・CI/CD 承認フロー
+# 03. 処理フロー（3）：外部調査・前提管理および開発・CI/CD 承認フロー
 
-- **対象コミット／時点**: `main` ブランチ `d3aa3b6`（`game-harness#399`、2026-11-30 時点）
-- **対象範囲**: ① 外部知識の調査・出典自動照合・前提台帳検査のワークフロー（`research.py`, `research_verify.py`, `premises.py`）、および ② 変更作成・ローカル検証・GitHub Actions CI・承認ラベルゲート（`ms4_approval_gate.py`）・マージまでの開発フロー
-- **検証済みの事実**: `harness/research.py`・`research_verify.py`・`premises.py`・`config/research.json`・`.github/workflows/*.yml`・`.github/scripts/ms4_approval_gate.py`・`.github/ruleset-main.json` の実装および単体テスト通過
-- **未検証・検討中の範囲**: `research.py` の別系統モデル反証段階（`agy`）のコンテナ隔離実行化（現在はホスト設定混入防止のため運用保留中、[`cleanup_plan.md`](../../v4/cleanup_plan.md) 第 4 節）
+- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース。
+- **対象範囲**: ① 外部知識の調査・出典自動照合・前提台帳検査のワークフロー（`research.py`・`research_verify.py`・`premises.py`）、および ② 変更作成・ローカル検証・GitHub Actions CI・承認ラベルゲート（`ms4_approval_gate.py`）・マージまでの開発フロー。
+- **検証済みの事実**: `harness/research.py`・`research_verify.py`・`premises.py`・`config/research.json`・`.github/workflows/*.yml`・`.github/scripts/ms4_approval_gate.py`・`.github/ruleset-main.json` の実実装および単体テスト通過。
+- **未検証・検討中の範囲**: `research.py` の別社モデル反証段階（`agy`）のコンテナ隔離実行化は、ホスト側の個人設定ファイル（`~/.gemini/GEMINI.md`）混入を防ぐ仕組みができるまで運用を保留しています（[`docs/v4/cleanup_plan.md`](../../v4/cleanup_plan.md) 第 4 節）。
 
 ---
 
-## 1. 外部調査と前提検証のフロー（概要と詳細）
+## 1. なぜ外部調査と前提台帳の自動検査が必要なのか
 
-**概要**: プロジェクトの技術判断や設計方針を変更する際、「AI が出したもっともらしい要約」をそのまま根拠にせず、① 規定フォーマットの問い作成 → ② モデル固定付き検索実行 → ③ LLM を使わない URL 本文取得＋逐語引用照合 → ④ 前提台帳（`premises.yaml`）への登録と期限管理、という 4 段階で事実確認を行います。
+AI に文献調査をさせると、実在しない URL を挙げたり、出典には書かれていない主張を都合よく要約してしまったりすることがあります。また、仮置きした技術的前提が数週間経って古くなっても、誰も見直さずに古い思い込みのまま開発を続けてしまう危険もあります。そこで本プロジェクトでは、**① 規定形式の問い作成 → ② モデル固定・読取制限付き検索 → ③ AI を介さない URL 本文取得と逐語照合 → ④ 前提台帳（`premises.yaml`）の期限と出典強度検査**、という 4 段階で根拠を機械検証しています。
 
-```mermaid
-flowchart LR
-    Q["調査クエリ (.md)<br>段階・決定事項・観点を記述"] --> CHK_Q["question_problems()<br>規約準拠チェック"]
-    CHK_Q --> CALL["research.call()<br>モデル固定 + 読取専用制限でCLI実行"]
-    CALL -->|"429 利用枠切れ"| QUEUE["enqueue()<br>リポジトリ外キューへ退避"]
-    CALL -->|"正常応答"| JSON["extract_json() / shape_problems()<br>JSON Schema 構造検証"]
-    JSON --> VERIFY["research_verify.verify_all()<br>HTTP取得 + HTML本文抽出 + 正規化一致"]
-    VERIFY --> REC["JSON / Markdown 保存<br>公開可記録を docs/research/ へ"]
-    REC --> PREM["premises.yaml 登録<br>recheck_by 期限設定"]
-    PREM --> CI_P["CI: premises check --strict<br>期限切れ・弱い前提で不合格"]
+```text
+外部調査と前提台帳の検証フロー
+
+調査クエリ（.md: 段階・決めたい判断・観点を記載）
+   │
+   ▼ harness/research.py: question_problems() で必須見出し検査
+CLI 呼び出し（research.call: config/research.json のモデル固定＋読取・検索のみ制限）
+   ├── 利用枠超過（429）時 ─▶ enqueue() によりリポジトリ外キューへ退避（後日再開可能）
+   └── 正常応答
+          │
+          ▼ extract_json() / shape_problems()（JSON Schema 準拠検査）
+   harness/research_verify.py: verify_all()
+   （AI を使わず直接 URL を HTTP 取得し、HTML 本文から正規化後に逐語抜粋を照合）
+          │
+          ▼ verified / quote_not_found / unreachable / no_source を付与して保存
+   公開可能な記録を docs/research/<調査ID>.{json,md} へ配置
+          │
+          ▼ 設計で依拠する場合は docs/design/premises.yaml へ登録（recheck_by 期限付き）
+   CI / ローカル必須検査: python -m harness.premises check --strict
+   （独立 2 ドメイン以上の一次・二次 verified 出典欠如、または期限超過で不合格）
 ```
 
 ### ステップ別詳細
 
-1. **調査クエリの形式チェック（`research.ask` → `sections` / `question_problems`）**
-   - 入力となる質問ファイルが [`docs/design/research_protocol.md`](../../../docs/design/research_protocol.md) 第 4 節の必須見出し（対象段階 `map` / `compare` / `refute` / `verify`、決めたい判断、対象領域など）を備えているかを検証します。不備があれば CLI を呼ばずに `REJECTED` として即終了します。
-2. **バックエンド選択・権限制限付き CLI 呼び出し（`research.call`）**
-   - `config/research.json` の `stages` マッピングに従い、俯瞰・比較は `claude-deep`（`claude-sonnet-5-5`）、検証は `claude`（`claude-haiku-5-5`）、反証は別社モデルである `agy`（`gemini-4-argon-medium`）を選択します。
-   - `claude` 呼び出し時は `--restricted`, `--strict-mcp-config`, `--tools WebSearch,WebFetch`, `--disallowedTools Bash,PowerShell,Edit,Write,NotebookEdit,Agent,Task` を強制し、ローカルファイル編集やコマンド実行を禁止した純粋な Web 検索のみに制限します。
-   - 実行前に `model_pin`（および `agy` 時は `agy_pinned.require` による SHA-256 照合）を実施し、実行後は `modelUsage` または `stream-json` から実使用モデルを照合します。利用枠超過（429）が検出された場合は、質問ファイルをリポジトリ外のキューディレクトリへ自動退避して `QUEUED` を返します（`run_queue()` で後から順消化可能）。
-3. **構造化 JSON 抽出と出典 URL の機械照合（`research_verify.verify_all`）**
-   - 応答から JSON を抽出し、`shape_problems()` で必須キー・出典階層（`primary` / `secondary` / `community`）・引用抜粋長（300 文字以内）を検証します。
-   - 続いて LLM を介さず `research_verify.py` が各主張の `source_url` へ直接 HTTP GET リクエストを送り（同一 URL は 1 回のみ取得キャッシュ）、HTML から `<script>` 等を除外した本文を抽出した上で、NFKC 正規化・引用符やダッシュ統一・空白畳み込み後の部分一致検査を行います。
-   - 各主張には機械的に以下の 4 ステータスのいずれかが付与されます：
-     - `verified`: 取得した本文内に引用抜粋が実在する。
-     - `quote_not_found`: ページは取得できたが抜粋が本文中に見つからない（AI による言い換えまたは虚偽引用）。
-     - `unreachable`: ネットワークや HTTP エラーにより本文を取得できず未照合。
-     - `no_source`: 有効な HTTP(S) URL または引用抜粋が空。
-4. **記録保存と前提台帳への昇格（`premises.py`）**
-   - 生成された `<調査ID>.json` および `<調査ID>.md` を、公開可能な情報のみであることを確認して `docs/research/` に配置します。
-   - この調査主張（`R-YYYYMMDD-<name>#C<n>`）を根拠として `docs/design/premises.yaml` の前提（`P-nnn`）を登録する際、`premises.py` は `weak()` により「`verified` 済み、かつ `primary` または `secondary` 階層、かつ `vendor_claim` でない出典が **独立 2 ドメイン以上** 揃っているか」を検査します。基準未満は「弱い前提」と判定され、`--strict` 実行時に不合格になります。
+1. **調査クエリの形式チェック（`research.ask` → `question_problems`）**: 質問ファイルが [`docs/design/research_protocol.md`](../../../docs/design/research_protocol.md) の必須見出し（対象段階 `map` / `compare` / `refute` / `verify`、決めたい判断、対象領域など）を備えているか検証し、不備があれば CLI を呼ばずに拒否します。
+2. **バックエンド選択・権限制限付き CLI 呼び出し（`research.call`）**: `config/research.json` に従い、俯瞰・比較は `claude-deep`（`claude-sonnet-5-5`）、照合は `claude`（`claude-haiku-5-5`）、反証は別系統の `agy`（`gemini-4-argon-medium`）を選びます。`claude` 呼び出し時は `--restricted`・`--strict-mcp-config`・`--tools WebSearch,WebFetch` 等を強制し、ローカル編集やシェル実行を禁じた純粋な検索のみに制限します。実行前後に `model_pin` でモデル一致を照合し、利用枠超過（429）時は質問をリポジトリ外キューへ退避します。
+3. **構造化 JSON 抽出と出典 URL の機械照合（`research_verify.verify_all`）**: `shape_problems()` で構造を検証したあと、LLM を通さず直接 HTTP GET で各主張の `source_url` を取得（同一 URL は 1 回取得キャッシュ）し、`<script>` 等を除いた本文に対して NFKC 正規化・記号揺れ統一後の部分一致検査を行い、`verified`・`quote_not_found`・`unreachable`・`no_source` のいずれかを機械付与します。
+4. **記録保存と前提台帳の品質維持（`premises.py`）**: 公開記録を `docs/research/` に保存した上で設計前提（`docs/design/premises.yaml`）へ紐づけます。`premises.py` の `weak()` は、`verified` 済み・一次または二次情報源・提供元宣伝主張でない、の 3 条件を満たす出典が **独立 2 ドメイン以上** 揃っているかを検査し、基準未満や再確認期限（`recheck_by`）切れがあれば `--strict` 実行時に終了コード `1` で落とします。
 
 ---
 
-## 2. 開発・テスト・CI/CD・承認マージのフロー（概要と詳細）
+## 2. なぜクロスプラットフォーム CI と耐改ざん承認ゲートを使うのか
 
-**概要**: `main` ブランチは GitHub の Ruleset により直接変更・削除・force push が禁止されており、すべての変更は PR 経由で「Windows / Linux 両環境での自動テスト CI」と「プロジェクト管理者による SHA 紐づき承認ゲート（`approval`）」の双方を通過しなければマージできません。
+`main` ブランチには、Windows（開発ホスト環境）と Linux（コンテナ実験環境）の双方で壊れないコードだけを入れる必要があります。さらに、もし AI や外部 PR がワークフロー定義自体を書き換えて承認チェックをすり抜けられるとしたら、保護の意味がなくなります。そのため GitHub の保護ルールセット（Ruleset）、GitHub 標準の実行環境（ランナー）CI、および保護ブランチ側コードで動く承認ゲートを組み合わせています。
 
-```mermaid
-sequenceDiagram
-    participant DEV as 作業ブランチ (ローカル)
-    participant GH as GitHub PR
-    participant CI as Actions: harness-tests
-    participant GATE as Actions: approval (pull_request_target)
-    participant MAIN as main ブランチ
+```text
+開発・テスト・承認・マージの流れ
 
-    DEV->>DEV: ローカル検証 (unittest / premises --strict / model_pin / 漏洩検査)
-    Note over DEV: 試作段階は Draft PR で保全 / 確定変更のみ通常 PR
-    DEV->>GH: git push & PR 作成 (Tier 2 変更時は冒頭要約必須)
-    par 並列チェック実行
-        GH->>CI: windows-latest (test) + ubuntu-latest (test-linux)
-        CI-->>GH: unittest + premises --strict + model_pin 結果報告
-    and
-        GH->>GATE: opened/synchronize 判定 (main側の信頼スクリプト実行)
-        GATE-->>GH: ms4:approved なし -> 未承認 (赤)
-    end
-    Note over GH: プロジェクト管理者が内容・CI合格を確認し ms4:approved ラベル付与
-    GH->>GATE: labeled イベント発火
-    GATE->>GATE: head SHA 一致 + 承認者一覧(.github/ms4-approvers)照合
-    GATE-->>GH: 承認済み (緑)
-    Note over GH,GATE: もし後から追加 push されたら synchronize でラベルを自動剥奪
-    GH->>MAIN: Squash マージ (--squash --delete-branch)
+ローカル作業ブランチ
+   ├── python -m unittest discover -s tests / premises --strict / model_pin / 漏洩検査
+   └── 試作は Draft PR で保全 / 確定変更のみ通常 PR（高リスク変更時は本文冒頭に要約明記）
+          │
+          ▼ git push & PR 作成
+GitHub PR（以下の 2 系統のチェックが並列自動実行）
+   ├── [系統 1] Actions: harness-tests（.github/workflows/harness-tests.yml）
+   │      ├── test (windows-latest): unittest + premises --strict + model_pin
+   │      └── test-linux (ubuntu-latest): unittest + premises --strict + model_pin
+   │
+   └── [系統 2] Actions: approval（.github/workflows/approval.yml / pull_request_target）
+          ├── PR コードは実行せず保護済み main 先端の ms4_approval_gate.py をチェックアウト
+          ├── push 発生（synchronize）時 ─▶ API で ms4:approved ラベルを即剥奪し再承認を要求
+          └── ラベル付与（labeled）時 ─▶ head.sha 一致 ＋ 承認者一覧（ms4-approvers）一致を照合
+                 │
+                 ▼ test と approval の双方が緑（成功）になり初めてマージ可能
+          Squash マージ（main へ統合・作業ブランチ整理）
 ```
 
 ### ステップ別詳細
 
-1. **開発と手元検証**
-   - 1 つの確定マイルストーンにつき 1 PR を原則とし、採否未確定の試作コードは初期段階から Draft PR として GitHub へ保全し、`main` 向け作業ブランチと分離します。
-   - `.github/workflows/*.yml`, `.github/scripts/ms4_approval_gate.py`, `.github/ms4-approvers`, `.claude/`, `tests/` を変更する PR は [`config/risk_tiers.json`](../../../config/risk_tiers.json) により高リスク（Tier 2）とみなされ、PR 本文冒頭に該当パス・変更理由・確認内容を明記します。
-   - push 前にローカルで `python -m unittest discover -s tests`、`python -m harness.premises check --strict`、`python -m harness.model_pin`、および非公開 held-out ID 混入スキャンを実行して全通過を確認します。
-2. **クロスプラットフォーム CI（[`.github/workflows/harness-tests.yml`](../../../.github/workflows/harness-tests.yml)）**
-   - `windows-latest`（`test` ジョブ）と `ubuntu-latest`（`test-linux` ジョブ）で Python 3.12 と `requirements.lock` をセットアップし、単体テスト全件・前提台帳 strict 検査・モデル固定検査を実行します。
-   - ジョブは並列独立で動作し（Windows 専用機能である Job Object 等の一部テストは Linux 側では適切にスキップ）、`concurrency` 設定により同じ PR への追加 push が発生すると古い実行は自動キャンセルされます。また自己ホストランナーではなく GitHub 標準ランナーのみを使用するため、ローカル PC が停止していても常に検査が回ります。
-3. **耐改ざん承認ゲート（[`.github/workflows/approval.yml`](../../../.github/workflows/approval.yml) ＋ `ms4_approval_gate.py`）**
-   - `approval` ワークフローは `pull_request` ではなく **`pull_request_target`** を使用し、PR のコードは一切チェックアウトせず、常に保護されている既定ブランチ（`main`）先端のワークフロー・判定スクリプト・`.github/ms4-approvers` をチェックアウトして実行します。これにより PR 側で承認ロジックを書き換えて自己承認する回避策を不可能にしています。
-   - **承認と自動失効の仕組み**:
-     - PR に `ms4:approved` ラベルが付与されると、`ms4_approval_gate.py` が GitHub API で ① PR の現在の `head.sha` がイベントの `head.sha` と一致すること（判定中のすり替え防止）、② `ms4:approved` ラベルが付いていること、③ Issue イベント履歴上の最後のラベル付与者が `.github/ms4-approvers` に含まれること、の 3 点を検証します。
-     - もし承認後に新しいコミットが PR へ push（`synchronize`）された場合、スクリプトが即座に `ms4:approved` ラベルを API 経由で剥奪し、チェックを未承認状態（赤）に戻して再承認を要求します。
-4. **マージとクリーンアップ**
-   - [`.github/ruleset-main.json`](../../../.github/ruleset-main.json) により、`test` と `approval` の両ステータスチェックが成功するまで GitHub 側でマージがブロックされます（`--admin` バイパスや `--auto` マージは使用しない運用）。
-   - 双方の通過後、Squash マージ（`--squash --delete-branch`）で `main` へ統合します。
+1. **開発と手元検証**: 1 つの確定マイルストーンにつき 1 PR とし、採否未確定の試作コードは初期段階から Draft PR として分離保全します。`.github/workflows/*.yml`、`.github/scripts/ms4_approval_gate.py`、`.github/ms4-approvers`、`.claude/`、`tests/` に変更が入る PR は [`config/risk_tiers.json`](../../../config/risk_tiers.json) の高リスク変更パス区分（`tier2`）に該当するため、本文冒頭に該当パス・変更理由・確認内容を明記します。push 前にはローカルで単体テスト全件・前提整合・モデル固定・未開封課題 ID 漏洩スキャンの全通過を確認します。
+2. **クロスプラットフォーム CI（[`.github/workflows/harness-tests.yml`](../../../.github/workflows/harness-tests.yml)）**: `windows-latest`（`test` ジョブ）と `ubuntu-latest`（`test-linux` ジョブ）の両環境で Python 3.12 と `requirements.lock` を導入し、単体テスト全件・`premises check --strict`・`model_pin` を実行します（Windows 専用 Job Object の一部テスト等は Linux 上で適切にスキップ）。`concurrency` 設定により同一 PR へ新規 push があると古い CI 実行を自動キャンセルし、自己ホストランナーではなく GitHub 標準の実行環境（ランナー）のみを使うためローカル PC が停止していても常に動作します。
+3. **耐改ざん承認ゲート（[`.github/workflows/approval.yml`](../../../.github/workflows/approval.yml) ＋ [`ms4_approval_gate.py`](../../../.github/scripts/ms4_approval_gate.py)）**: `approval` ワークフローは `pull_request` ではなく **`pull_request_target`** トリガーを使い、PR 側のコードを一切チェックアウトせず、常に保護されている既定ブランチ（`main`）先端の判定スクリプトと承認者一覧（`.github/ms4-approvers`）を取得して実行します。これにより PR 内でワークフローを書き換えて自己承認する回避策を封じています。また、PR に承認ラベル `ms4:approved` が付いた後に新しいコミットが push（`synchronize`）されると、スクリプトが API 経由で即座にラベルを剥奪して未承認状態へ戻し、現在の `head.sha` と承認者権限の 3 点が一致した場合のみ緑（承認済み）を返します。
+4. **マージ保護（[`.github/ruleset-main.json`](../../../.github/ruleset-main.json)）**: `main` への直接削除や履歴書き換えを禁止し、`test` と `approval` の両チェックが成功するまでマージをブロックする運用としています。

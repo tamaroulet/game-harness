@@ -1,102 +1,100 @@
-# リポジトリ全体のディレクトリ構成と責務分離の設計
+# 01. リポジトリ全体のディレクトリ構成と責務分離の設計
 
-- **対象コミット／時点**: `main` ブランチ `d3aa3b6`（`game-harness#399`、2026-11-30 時点。保全中の試作群は Draft PR `game-harness#400`）
-- **対象範囲**: リポジトリのトップディレクトリ構成（全 141 追跡ファイル）、モジュール間の依存方向と責務分離の原則、およびリポジトリ外に分離されているローカル運用領域の役割
-- **検証済みの事実**: `main` ブランチ `d3aa3b6` 時点の `git ls-files` 全 141 ファイルの配置、役割、および依存関係（[`README.md`](../../../README.md)、[`design.md`](../../v4/design.md) 第 5 節・第 10 節）
-- **未検証・検討中の範囲**: Draft PR `game-harness#400` 内の新規・変更ファイル（汎用第 1 関門モジュール・上流台帳生成器・第 2 関門試作モジュール等）は現在設計見直し中であり、`main` には未統合
+- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース（試作中の変更 19 ファイルは Draft PR #400 として別ブランチに保全中）。
+- **対象範囲**: リポジトリ全体のディレクトリ構成（全 141 追跡ファイル）、モジュール間の依存方向と責務分離の 5 原則、およびリポジトリ外に隔離されている非公開運用領域の役割。
+- **検証済みの事実**: `origin/main`（`d3aa3b6`）時点の全 141 追跡ファイルの内訳、各ファイル間の `import` 依存関係（AST 解析で確認）、および [`README.md`](../../../README.md)・[`docs/v4/design.md`](../../v4/design.md) 第 5 節・第 10 節に定められた構成方針。
+- **未検証・検討中の範囲**: Draft PR #400 に退避されている試作モジュール（汎用第 1 関門・上流台帳生成器・重い第 2 関門の試作）は現在設計を見直しており、`main` には統合されていません。
 
 ---
 
-## 1. トップディレクトリ構成（概要）
+## 1. なぜこのディレクトリ構成に分かれているのか
 
-**概要**: `game-harness` リポジトリ（`main` `d3aa3b6` 時点で全 141 ファイル）は、役割と変更頻度に応じて 5 つのトップディレクトリ（`.github/`、`.claude/`、`config/`、`docs/`、`harness/`、`tests/` ※設定ディレクトリ含む 6 フォルダ＋ルートファイル 5 件）に整理されています。過去の v1〜v3 で肥大化していた自作ベンチマークや管理用スクリプトはタグ `archive/pre-v4` に退避され、`main` には v4 の比較実験と実戦接続に必要な最小限の部品だけが残されています。
+制御基盤（ハーネス）のプログラムを一つの巨大なスクリプトにまとめず、実行ロジック・設定値・ドキュメント・テスト・承認基盤に細かく分けている理由は、大きく 3 つあります。
 
-| パス | 追跡ファイル数 | 主な役割 | 詳細ファイル |
+第 1 に、**評価対象が変わっても制御の核をそのまま使い回すため** です。本プロジェクトではまずソフトウェア連続開発（Multi-step SWE）で制御手順を検証し、次に同じ制御ロジックを書き直さずに 3D 物理制御（CaP-X）、最終的には Phase 2（Unity 3D ゲーム開発）へ持ち込みます。OS や Docker コンテナ（周囲から隔離された仮想的な実行環境）の操作が制御の中心コードに混ざっていると、対象が変わるたびに制御全体を作り直す必要が生じるため、徹底した分離が必要になります。
+
+第 2 に、**比較実験の公平性と安全性をコード構造で守るため** です。AI モデル名の指定や通信制限の設定を実験ロジックと同じ場所に混ぜると、誤って別のモデルで実験を実行したり、インターネット経由で公開解答を参照してしまったりする事故が起きやすくなります。
+
+第 3 に、**過去の失敗資産と現行コードの混在を防ぐため** です。v1〜v3 世代では設計書や過去実験が 826 ファイルまで膨れ上がり、AI 自身が古い文書を読んで混乱する原因になりました。そのため v4 立ち上げ時に過去資産を Git タグ `archive/pre-v4` へ退避して 81 ファイルへ整理し、現在の `main`（`d3aa3b6`）でも再現に必要な最小限を含む **141 ファイル** に抑えています。
+
+| パス | 追跡ファイル数 | 主な役割 | 詳細資料 |
 | :--- | :---: | :--- | :--- |
-| **`harness/`** | 29 | ハーネスの制御核、サンドボックス隔離、エージェント実行口、ベンチマークアダプタ、外部調査・前提検査、プロセス制御基盤 | `02_` 〜 `05_harness_*.md` |
-| **`config/`** | 20 | 隔離環境・プロキシ・遮断フック、エージェント設定、ベンチマーク別実行設定、外部調査設定、高リスクパス定義 | [`06_config_github_and_root.md`](06_config_github_and_root.md) |
-| **`docs/`** | 47 | v4 の 3 層仕様書（憲章・設計・実験計画）、過去ベンチ記録アーカイブ、外部調査の出典検証記録、前提台帳 | [`07_docs_inventory.md`](07_docs_inventory.md) |
-| **`tests/`** | 34 | 制御核・実行口・隔離基盤・調査検証・承認ゲートの単体テストおよびフィクスチャ | [`08_tests_inventory.md`](08_tests_inventory.md) |
-| **`.github/`** | 5 | GitHub Actions ワークフロー（テスト CI・承認ゲート）およびブランチ保護ルール定義 | [`06_config_github_and_root.md`](06_config_github_and_root.md) |
-| **`.claude/` ＋ ルート** | 6 | リポジトリ作業規約（`CLAUDE.md`）、入口文書（`README.md`）、依存固定（`requirements.lock`）、Git 設定等 | [`06_config_github_and_root.md`](06_config_github_and_root.md) |
-| **合計** | **141** | — | — |
+| `harness/` | 29 | 制御核、コンテナ隔離、エージェント実行口、ベンチマーク接続アダプタ、外部調査・前提検査、プロセス制御基盤 | [02](02_harness_core_and_isolation.md) 〜 [05](05_harness_archived_benchmarks.md) |
+| `config/` | 20 | 隔離環境・プロキシ（通信中継兼遮断装置）・フック・モデル固定値・ベンチマーク実行設定・外部調査設定・高リスク変更パス定義 | [06_config_github_and_root.md](06_config_github_and_root.md) |
+| `docs/` | 47 | 現役設計文書群（`docs/v4/`）、過去実験記録（`docs/v4/archive/`）、調査規約と前提台帳（`docs/design/`）、出典照合済み調査記録（`docs/research/`）※本ガイド群を除く | [07_docs_inventory.md](07_docs_inventory.md) |
+| `tests/` | 34 | 制御核・実行口・隔離基盤・調査検証・承認ゲートのオフライン単体テストおよびフィクスチャ（試験用サンプルデータ） | [08_tests_inventory.md](08_tests_inventory.md) |
+| `.github/` | 5 | GitHub Actions による自動テスト CI（継続的インテグレーション）ワークフロー、承認判定スクリプト、保護ルール定義 | [06_config_github_and_root.md](06_config_github_and_root.md) |
+| `.claude/` | 1 | Claude Code プロジェクト設定（最小権限設定 JSON） | [06_config_github_and_root.md](06_config_github_and_root.md) |
+| ルート直下 | 5 | 作業規約（`CLAUDE.md`）、入口案内（`README.md`）、Python 依存固定（`requirements.lock`）、Git 設定（`.gitattributes`・`.gitignore`） | [06_config_github_and_root.md](06_config_github_and_root.md) |
+| **合計** | **141** | 6 つのトップディレクトリ（計 136 ファイル）＋ルート直下 5 ファイル | — |
 
 ---
 
-## 2. 責務分離（局在化）の 5 つの設計原則
+## 2. 責務分離を支える 5 つの設計原則
 
-**概要**: なぜ 1 つの巨大なスクリプトにまとめず、モジュール群を細かく切り分けているのか。その理由は「将来の Unity 実戦開発への無改変持ち込み」「公平な実験境界の強制」「過去の再現記録と現行機能の混在防止」という 5 つの境界ルールにあります。
+各ファイルの配置は、次の 5 つの境界ルールに従って決められています。
 
-### 原則 1：制御核は「環境」と「モデル」を一切知らない
-- [`harness/core.py`](../../../harness/core.py) は、要件台帳の状態遷移、テスト合否判定、再試行ループ、非退行検査の積み上げ、停止判定（`H_stop_1`）といった純粋な制御ロジックのみを持ちます。
-- Docker コマンド、Linux/Windows のファイルパス、特定のプログラミング言語のビルドコマンド、特定の AI CLI の引数仕様は一切持ちません。環境や言語の違いはすべてアダプタ層（`harness/ms_adapter.py` 等）に閉じ込め、AI CLI の呼び出し仕様は実行口（`harness/agy_port.py`）に閉じ込めることで、制御核を無改変のまま Multi-step SWE から CaP-X、さらに Phase 2 の Unity 実戦基盤へ流用できる構造としています。
+### 原則 1：制御核は実行環境とモデルを一切知らない
+[`harness/core.py`](../../../harness/core.py) は、要件台帳の状態遷移、検査の 3 値判定（合格・不合格・測定系異常）、差し戻しループ、非退行検査（前に通った機能が壊れていないかの確認）の積み上げ、および安全停止判定（コード内識別子 `h_stop_1`）といった純粋な手順制御のみを保持します。Docker コマンドや OS パス、ビルドコマンド、AI CLI の引数仕様は一切持たず、Python 標準ライブラリのみに依存します。環境差はアダプタ層（`harness/ms_adapter.py` 等）、AI の呼び出し仕様は実行口（`harness/agy_port.py`）へ閉じ込めることで、制御核を書き直さずに次工程へ持ち込めるようにしています。
 
 ### 原則 2：ベンチマーク非依存の共通層とベンチマーク固有層の分離
-- Docker 内部ネットワーク、許可リストプロキシ（`tinyproxy`）、非 root 実行、`PreToolUse` フックによるツール遮断、利用枠（クォータ）チェック、ストリーム JSON 解析、モデル名一致検証（`model_pin`）といったセキュリティ・公平性・計測の基盤は、特定のベンチマークに依存しない共通モジュール群（`sandbox.py`, `agy_port.py`, `agy_stream.py`, `agy_quota.py`, `model_pin.py`）に集約されています。
-- 各ベンチマークの実行モジュール（`ms_run.py` 等）は、データセット読み込みと公式採点コンテナの呼び出しといった固有処理のみを担当し、共通層を呼び出します。
+Docker 内部ネットワーク構築、許可リスト付きプロキシ、非 root ユーザー（管理者権限を持たない一般利用者権限）実行、ツール遮断フック、利用枠残量取得、モデル名照合といった安全性・公平性・計測の仕組みは、どのベンチマークにも共通する基盤モジュール（`sandbox.py`・`agy_port.py`・`agy_stream.py`・`agy_quota.py`・`model_pin.py`）に集約されています。個々のベンチマーク実行口（`ms_run.py` 等）は、課題データの読み込みと公式採点コンテナの呼び出しといった固有処理のみを担当します。
 
-### 原則 3：現行コードと「過去ベンチ再現用コード」の明確な区別
-- `harness/` の 29 ファイルのうち、11 ファイル（FeatureBench、SWE-EVO、SlopCodeBench、SWE-Game Mode 4、RoadmapBench、VibePrevisBench 関連）はすでに比較候補から撤退・終了したベンチマーク用のコードです。
-- これらは [`design.md`](../../v4/design.md) 第 10 節および [`cleanup_plan.md`](../../v4/cleanup_plan.md) の方針に従い、公開記録の再現可能性を保つ目的でリポジトリ内に残されていますが、現行の制御核（`core.py`）や Multi-step SWE 実行系からは完全に分離されており、相互依存はありません。
+### 原則 3：現行コードと過去ベンチマーク再現用コードの分離
+`harness/` の 29 ファイルのうち 11 ファイルは、事前検査を経てすでに終了・撤退・凍結したベンチマーク（FeatureBench、SWE-EVO、SlopCodeBench、SWE-Game Mode 4、RoadmapBench、VibePrevisBench）用のコードです。過去の公開数値や失敗経緯を第三者が検証できるよう記録再現のために残されていますが、現行の `core.py` や Multi-step SWE 実行系からは切り離されており、相互依存はありません。
 
-### 原則 4：第 1 関門の機械検査とテスト設計の独立性
-- 本プロジェクトでは、実行前に行う静的健全性・単体テスト検査と、実行後に行う検証を明確に切り分け、アダプタ側の `verify(checks)` インターフェースの背後に隠蔽しています。また、開発環境・Windows・Linux 間のパス表現差異やプロセス終了制御（Windows Job Object）は共通基盤モジュール（`proc.py`, `job_object.py`, `exitcode.py`）に隔離されています。
+### 原則 4：機械検査の隠蔽と OS 差異の隔離
+制御核は実行環境ごとに異なる検査コマンドを知らず、アダプタが提供する統一インターフェース `verify(checks)` の背後でビルド・構文解析・テスト実行を行います。また、Windows と Linux の文字コード差異や子孫プロセス終了制御（Windows Job Object）は共通の土台モジュール（`proc.py`・`job_object.py`・`exitcode.py`）に分離しています。
 
-### 原則 5：リポジトリ内の公開資産とリポジトリ外のローカル運用領域の分離
-- 公開リポジトリである特性上、以下の 4 種類の情報は Git 管理下（`game-harness` リポジトリ内）に置かず、リポジトリ外のローカル専用ディレクトリおよび環境設定ファイルに隔離されています。
-  1. **非公開の評価用（held-out）課題分割台帳**: 未開封課題の ID や並び順がエージェントや外部に漏洩しないよう、リポジトリ外で管理します（公開リポジトリには SHA-256 ハッシュ値と課題数・言語分布のみ記載）。
-  2. **認証情報・個人環境の絶対パス**: OAuth トークン、API キー、各マシンの固有パス設定（[`config/machine.example.json`](../../../config/machine.example.json) の実体）はローカル外に配置します。
-  3. **未公開の外部調査作業キュー・生データ**: 内部事情を含む調査クエリや一時ワークスペースはローカル領域に置き、公開可能な検証済み記録だけを `docs/research/` へ反映します。
-  4. **実行中ジョブの生ログ・進行管理メモ**: 日次の作業メモや大規模な実行出力ディレクトリ（コンテナの展開アーカイブや各ターンの生ストリームログ一式）はリポジトリ外に保管します。
+### 原則 5：公開リポジトリとローカル非公開領域の分離
+`game-harness` は公開リポジトリであるため、次の 4 種類の情報は Git 管理下に置かず、リポジトリ外のローカル専用ディレクトリへ分離しています。
+
+1. **未開封の評価用課題分割台帳**: 評価用課題の ID や並び順が AI や外部へ漏洩しないようローカル外で管理し、公開文書には課題数・言語内訳・SHA-256 ハッシュ（改ざん検知用の暗号学的要約値）のみを記載します。
+2. **認証情報と個人環境の絶対パス**: OAuth トークン、API キー、ローカルディレクトリの配置設定（[`config/machine.example.json`](../../../config/machine.example.json) の実体）は Git 外に置きます。
+3. **調査キューと未公開生データ**: 内部事情を含み得る調査クエリや一次作業ファイルはリポジトリ外で処理し、公開可能な出典検証済み記録だけを `docs/research/` へ配置します。
+4. **実行中の生ログと展開アーカイブ**: 実験実行ごとの巨大なログやコンテナ成果物アーカイブはリポジトリ外に保存します。
 
 ---
 
-## 3. モジュール間の依存関係図
+## 3. 現行モジュールの依存構造
 
-`harness/` 内の主要な現行モジュール間の依存方向（矢印の向きが `import`・呼び出し方向）は以下のとおりです。制御核 `core.py` がどのアダプタや実行口にも依存していない（最下層の純粋モジュールである）点が構造上の最大の特徴です。
+`harness/` 内の主要な現行モジュール間の依存方向（各モジュールがどの部品を呼び出しているか）を以下に示します。最下層の `core.py` や土台モジュールが上位の実行口に一切依存していない（依存が常に一方向である）点が、後続の CaP-X や Unity への持ち込みを可能にしている重要な設計特徴です。
 
-```mermaid
-flowchart TD
-    MS_RUN["harness/ms_run.py<br>(Multi-step SWE 実行口)"]
-    MS_ADP["harness/ms_adapter.py<br>(実行環境アダプタ)"]
-    AGY_PORT["harness/agy_port.py<br>(エージェント実行口)"]
-    CORE["harness/core.py<br>(制御核: 状態遷移・ループ・判定)"]
-    SANDBOX["harness/sandbox.py<br>(Docker 隔離・プロキシ制御)"]
-    STREAM["harness/agy_stream.py<br>(CLI 引数・ストリーム解析)"]
-    QUOTA["harness/agy_quota.py<br>(利用枠読み取り)"]
-    PIN["harness/model_pin.py<br>(モデル固定・照合)"]
-    DEV["harness/phase1_dev.py<br>(dev 課題制限チェック)"]
-    EXIT["harness/exitcode.py<br>(終了コード 0/1/2 正規化)"]
-    WATCH["harness/ms_watch.py<br>(WSL メモリ・ディスク監視)"]
+```text
+現行 Multi-step SWE 実行系の呼び出し関係（上から下への一方向依存）
 
-    MS_RUN --> CORE
-    MS_RUN --> MS_ADP
-    MS_RUN --> AGY_PORT
-    MS_RUN --> SANDBOX
-    MS_RUN --> QUOTA
-    MS_RUN --> PIN
-    MS_RUN --> DEV
-    MS_RUN --> EXIT
+harness/ms_run.py（Multi-step SWE の実行口・進行管理）
+├── harness/core.py          （制御核：標準ライブラリのみに依存。環境・モデル非依存）
+├── harness/ms_adapter.py    （実行アダプタ：差分計測・関門検査・引き継ぎ書出）
+│   ├── harness/core.py
+│   └── harness/sandbox.py
+├── harness/agy_port.py      （エージェント実行口：会話管理・フック保護・事後監査）
+│   ├── harness/core.py
+│   ├── harness/sandbox.py
+│   ├── harness/agy_stream.py
+│   ├── harness/agy_quota.py
+│   └── harness/model_pin.py
+├── harness/sandbox.py       （Docker 内部ネットワーク・許可リストプロキシ制御）
+├── harness/agy_quota.py     （利用枠残量の取得・JSONL 記録）
+│   └── harness/exitcode.py
+├── harness/model_pin.py     （設定モデルの明示検査・報告モデル名の一致照合）
+│   └── harness/exitcode.py
+├── harness/phase1_dev.py    （許可リスト外課題の誤実行を防ぐ共通例外・検査）
+└── harness/exitcode.py      （終了コードを 0 正常 / 1 不合格 / 2 環境異常 に統一）
+    └── harness/job_object.py
 
-    MS_ADP --> CORE
-    MS_ADP --> SANDBOX
-
-    AGY_PORT --> CORE
-    AGY_PORT --> SANDBOX
-    AGY_PORT --> STREAM
-    AGY_PORT --> QUOTA
-    AGY_PORT --> PIN
-
-    WATCH --> EXIT
+並行起動の安全監視（独立プロセス）
+└── harness/ms_watch.py      （WSL 空きメモリ・ディスク監視 → 枯渇寸前で agy 停止）
+    └── harness/exitcode.py
 ```
 
 ---
 
-## 4. 変更リスク階層（Tier 区分）による変更管理
+## 4. 変更リスク階層による保護管理
 
-[`config/risk_tiers.json`](../../../config/risk_tiers.json) により、リポジトリ内のファイルは変更影響に応じて管理されています。特に以下の **高リスク（Tier 2）パス** に触れる PR は、PR 本文冒頭に該当区分・変更理由・確認内容を明記し、プロジェクト管理者の承認を必要とします。
+[`config/risk_tiers.json`](../../../config/risk_tiers.json) により、品質保証や権限に関わる重要パスは **高リスク変更パス区分（設定ファイル上のキー名 `tier2`）** として管理されています。以下のパスを変更するプルリクエスト（PR）では、変更理由・確認内容の要約を本文冒頭へ明記し、プロジェクト管理者の承認を得ることが必須とされています。
 
 - `.github/workflows/*.yml`（CI および承認ワークフロー定義）
-- `.github/scripts/ms4_approval_gate.py`, `.github/ms4-approvers`（マージ承認判定ロジックと承認者一覧）
-- `.claude/`（AI エージェント権限設定）
-- `tests/`（既存の単体テスト。判定緩和やテスト削除による品質低下を防ぐため）
+- `.github/scripts/ms4_approval_gate.py` および `.github/ms4-approvers`（マージ承認判定スクリプトと承認者一覧）
+- `.claude/`（AI エージェントのプロジェクト権限設定）
+- `tests/`（既存の単体テスト。判定緩和やテスト削除による品質低下を防ぐため保護対象）
