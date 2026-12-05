@@ -40,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_port  # noqa: E402
 import agy_quota  # noqa: E402
+import claude_port  # noqa: E402
 import core  # noqa: E402
 import exitcode  # noqa: E402
 import model_pin  # noqa: E402
@@ -60,8 +61,12 @@ COND_DEFAULTS = {"gate": False, "context": "fresh", "max_rounds": 4, "stop_rules
 
 # ---------------------------------------------------------------- 試験できる部品（docker に依らない）
 
-def load_config(path=CONFIG, common=agy_port.CONFIG):
-    cfg = agy_port.load_config(common)
+def load_config(path=CONFIG, common=None, port="agy"):
+    if port not in ("agy", "claude"):
+        raise ValueError(f"実行口が違う: {port!r}")
+    if common is None:
+        common = claude_port.CONFIG if port == "claude" else agy_port.CONFIG
+    cfg = claude_port.load_config(common) if port == "claude" else agy_port.load_config(common)
     cfg["ms"] = json.loads(Path(path).read_text(encoding="utf-8"))
     cfg["sandbox"] = dict(cfg["sandbox"], **cfg["ms"]["sandbox"])
     return cfg
@@ -155,7 +160,9 @@ def tar_excludes(exclude):
 
 def weekly(q):
     try:
-        return q["buckets"]["gemini-weekly"]["remaining_fraction"]
+        buckets = q["buckets"]
+        b = buckets.get("claude-weekly") or buckets.get("gemini-weekly")
+        return b["remaining_fraction"] if b else None
     except (TypeError, KeyError):
         return None
 
@@ -203,6 +210,67 @@ def groups(report):
 
 def mib(n):
     return None if n is None else round(n / (1024 * 1024))
+
+
+def _tripped_buckets(rec, guard):
+    buckets = (rec or {}).get("buckets") or {}
+    out = []
+    for k, low in (guard or {}).items():
+        frac = (buckets.get(k) or {}).get("remaining_fraction")
+        if not isinstance(frac, (int, float)) or frac < low:
+            out.append(k)
+    return out
+
+
+def wait_for_quota(cfg, p_mod, *, out_dir, box=None, token_file=None, poll_s=60,
+                   sleep=time.sleep, clock=time.monotonic):
+    """利用枠が安全弁を下回っている間、コンテナを生かしたまま回復まで待機し、再開前に資格情報を同期する。"""
+    rec, ok, why = p_mod.quota_check(cfg)
+    if ok:
+        return rec, {"seconds": 0.0, "crossed_5h_wait": False, "crossed_weekly_wait": False, "events": []}
+    out_dir = Path(out_dir)
+    flag_file = out_dir / "WAITING_WEEKLY_RESET.txt"
+    t0 = clock()
+    crossed_5h, crossed_weekly = False, False
+    events = []
+    while not ok:
+        tripped = _tripped_buckets(rec, cfg.get("quota_guard"))
+        if any("weekly" in k for k in tripped) and not crossed_weekly:
+            crossed_weekly = True
+            msg = f"WAITING_FOR_WEEKLY_RESET: {why}"
+            flag_file.write_text(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {why}\n", encoding="utf-8")
+            print(msg, flush=True)
+            events.append({"kind": "weekly", "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "why": why})
+        elif any("5h" in k for k in tripped) and not crossed_5h:
+            crossed_5h = True
+            msg = f"WAITING_FOR_5H_RESET: {why}"
+            print(msg, flush=True)
+            events.append({"kind": "5h", "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "why": why})
+        elif not tripped and not events:
+            events.append({"kind": "other", "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "why": why})
+        sleep(poll_s)
+        rec, ok, why = p_mod.quota_check(cfg)
+    if flag_file.exists():
+        flag_file.unlink()
+    if p_mod is claude_port and box and token_file:
+        claude_port.sync_token(cfg, box, token_file)
+    wait_s = round(max(0.0, clock() - t0), 1)
+    return rec, {"seconds": wait_s, "crossed_5h_wait": crossed_5h, "crossed_weekly_wait": crossed_weekly,
+                 "events": events}
+
+
+def cache_creation_after_wait(wait_info, turns, prev_turn_cache_creation):
+    """5h 待機を跨いだ直後ターンの cache_creation_tokens 増分を待機秒数と並べて記録する。"""
+    if not (wait_info or {}).get("crossed_5h_wait") or not turns:
+        return None
+    cur = (turns[0].get("usage") or {}).get("cache_creation_tokens")
+    delta = cur - prev_turn_cache_creation if isinstance(cur, int) and isinstance(prev_turn_cache_creation, int) else None
+    return {
+        "wait_seconds": wait_info.get("seconds"),
+        "turn_cache_creation_tokens": cur,
+        "prev_turn_cache_creation_tokens": prev_turn_cache_creation,
+        "delta_vs_prev_turn": delta,
+    }
 
 
 class OraclePort:
@@ -381,7 +449,9 @@ def unit_digest(urec):
 
 
 def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=False, fake_oracle=False, token_file=None,
-             oracle_as_agent=False):
+             oracle_as_agent=False, port_name="agy", wait_quota=False, wait_poll_s=60):
+    if port_name not in ("agy", "claude"):
+        raise ValueError(f"実行口が違う: {port_name!r}")
     require_dev(cfg, task)
     c = condition(cfg, cond)
     out_dir = Path(out_dir)
@@ -395,8 +465,8 @@ def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=Fal
     setup_net = task in ms.get("setup_net", [])
     checks = gate_checks(cfg, task) if c["gate"] else []
     tag = {"task": task, "prefix": f"ms-{re.sub(r'[^a-z0-9]', '-', task)[:24]}-{os.getpid()}"}
-    rec = {"task": task, "cond": cond, "condition": c, "fake": fake, "fake_oracle": fake_oracle,
-           "oracle_as_agent": oracle_as_agent, "model": cfg["agent"]["model_name"],
+    rec = {"task": task, "port": port_name, "cond": cond, "condition": c, "fake": fake, "fake_oracle": fake_oracle,
+           "oracle_as_agent": oracle_as_agent, "wait_quota": wait_quota, "model": cfg["agent"]["model_name"],
            "gate_checks": [asdict(x) for x in checks],
            "limits": {"cpus": t["cpus"], "memory_mb": capped(t["memory_mb"], cap), "memory_mb_task": t["memory_mb"],
                       "v_cpus": t["v_cpus"], "v_memory_mb": capped(t["v_memory_mb"], cap), "mem_cap_mb": cap},
@@ -404,16 +474,19 @@ def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=Fal
            "user": sbx["uid"], "home": sbx["home"], "workdir": sbx["workdir"], "allow": net["allow"],
            "setup_net": setup_net, "exclude": t["exclude"], "steps_total": len(t["steps"]), "steps_run": [],
            "strategy": t["strategy"]}
-    box, t_run = None, time.time()
+    p_mod = claude_port if port_name == "claude" else agy_port
+    q_read = claude_port.read_quota if port_name == "claude" else (lambda _cfg: agy_quota.read())
+    box, t_run, total_wait_s, prev_cache_creation = None, time.time(), 0.0, None
     try:
         image = image_tag(task, "env")
         rec["image_id"] = check_image(image, ms["dev_tasks"][task])
         rec["egress"] = sandbox.ensure_egress(net)
         box = sandbox.start(net, sbx, image, f"{tag['prefix']}-agent", extra=limits(t["cpus"], t["memory_mb"], cap))
         rec["root_paths"] = give_root_paths(box, sbx, image)
-        agy = agy_port.AgyPort(cfg, box, lambda n: out_dir / f"stream_t{n}.jsonl", label=task, fake=fake)
-        rec["hooks_sha256"] = agy.install(token_file)
-        port = OraclePort(agy, box, sbx, out_dir, as_agent=oracle_as_agent) if fake_oracle else agy
+        agent_port = (claude_port.ClaudePort if port_name == "claude" else agy_port.AgyPort)(
+            cfg, box, lambda n: out_dir / f"stream_t{n}.jsonl", label=task, fake=fake)
+        rec["hooks_sha256"] = agent_port.install(token_file)
+        port = OraclePort(agent_port, box, sbx, out_dir, as_agent=oracle_as_agent) if fake_oracle else agent_port
         adapter = MsAdapter(box, sbx, out_dir, pyflakes_cmd=ms.get("pyflakes"),
                             check_timeout_s=ms.get("check_timeout_s", 300), keep_checkpoints=c["rollback"])
         chain = core.Chain(port, adapter, expected_model=cfg["agent"]["model_name"], context=c["context"],
@@ -424,17 +497,25 @@ def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=Fal
             s = {"k": k, "name": step["name"], "files_sha256": step["sha256"],
                  "prompt_sha256": hashlib.sha256(step["instruction"].encode("utf-8")).hexdigest()}
             rec["steps_run"].append(s)
-            stop, why = run_limit(ms["limits"], run_tokens(agy.records), time.time() - t_run)
+            stop, why = run_limit(ms["limits"], run_tokens(agent_port.records), time.time() - t_run - total_wait_s)
             if stop:
                 rec["stopped"] = why
                 break
+            wait_info = None
             if not fake:
-                s["quota_before"], ok, why = agy_port.quota_check(cfg)
-                if not ok:
-                    rec["stopped"] = why
-                    break
+                if wait_quota:
+                    s["quota_before"], wait_info = wait_for_quota(
+                        cfg, p_mod, out_dir=out_dir, box=box, token_file=token_file, poll_s=wait_poll_s)
+                    if wait_info["seconds"] > 0:
+                        s["quota_wait"] = wait_info
+                        total_wait_s += wait_info["seconds"]
+                else:
+                    s["quota_before"], ok, why = p_mod.quota_check(cfg)
+                    if not ok:
+                        rec["stopped"] = why
+                        break
             s["setup"] = overlay_and_setup(box, step, net, setup_net, out_dir, k, sbx)
-            s["network"] = sandbox.net_check(box, sbx)
+            s["network"] = sandbox.net_check(box, sbx, allow=net["allow"] if port_name == "claude" else None)
             if not s["network"]["ok"]:
                 raise RuntimeError(f"境界の検査に落ちた: {s['network']}")
             unit = step_unit(step, checks)
@@ -443,15 +524,22 @@ def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=Fal
                 adapter.begin_unit(step["name"], unit.ledger.checks)
             if fake_oracle:
                 port.arm(step, k)
-            n0 = len(agy.records)
+            n0 = len(agent_port.records)
             s["agent_start"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
             urec = chain.run(unit, step["agent_timeout_s"])
             (out_dir / f"unit_s{k}.json").write_text(core.dumps(urec), encoding="utf-8")
-            turns = agy.records[n0:]
+            turns = agent_port.records[n0:]
             s["unit"] = unit_digest(urec)
             s["turns"] = [{kk: v for kk, v in tr.items() if kk != "turn"} for tr in turns]
             s["valid"] = bool(turns) and all(tr["valid"] for tr in turns)
             s["tokens"] = run_tokens(turns)
+            cc_wait = cache_creation_after_wait(wait_info, turns, prev_cache_creation)
+            if cc_wait is not None:
+                s["cache_creation_after_wait"] = cc_wait
+            if turns:
+                last_cc = (turns[-1].get("usage") or {}).get("cache_creation_tokens")
+                if isinstance(last_cc, int):
+                    prev_cache_creation = last_cc
             s["left_procs_after_agent"] = sandbox.stop_user(box, sbx)
             s["memory"] = {"after_agent_peak_mib": mib(sandbox.memory_peak(box)), "oom_kills": sandbox.oom_kills(box)}
             bad = [tr for tr in turns if tr.get("model_error")]
@@ -461,7 +549,7 @@ def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=Fal
             if fake_oracle:
                 s["oracle"] = port.applied.get(k)
             if not fake:
-                s["quota_after"] = agy_quota.read()
+                s["quota_after"] = q_read(cfg)
                 s["used_pt"] = used_pt(s["quota_before"], s["quota_after"])
             art_dir, s["artifact"] = artifact(box, t, out_dir, k)
             try:
@@ -473,8 +561,9 @@ def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=Fal
                 rec["stopped"] = "合格せずに止まった単位で列を止めた（halt_on_stop。人の裁定を待つ）"
                 break
         rec["adapter_notes"] = adapter.notes
-        rec["run_tokens"] = run_tokens(agy.records)
-        rec["run_seconds"] = round(time.time() - t_run, 1)
+        rec["run_tokens"] = run_tokens(agent_port.records)
+        rec["wait_seconds"] = round(total_wait_s, 1)
+        rec["run_seconds"] = round(max(0.0, time.time() - t_run - total_wait_s), 1)
         rec["memory"] = {"agent_peak_mib": mib(sandbox.memory_peak(box)), "agent_oom_kills": sandbox.oom_kills(box)}
     finally:
         if box:
@@ -487,7 +576,8 @@ def run_task(cfg, task, out_dir, *, cond="H0_continue", max_steps=None, fake=Fal
 # ---------------------------------------------------------------- 入口
 
 def cmd_run(args):
-    cfg = load_config()
+    port_name = getattr(args, "port", "agy")
+    cfg = load_config(port=port_name)
     if args.fake_oracle and not args.fake:
         raise RuntimeError("--fake-oracle は偽物の走り（--fake）の確認だけで使う")
     if args.oracle_as_agent and not args.fake_oracle:
@@ -496,7 +586,8 @@ def cmd_run(args):
     if token is not None and not token.is_file():
         raise RuntimeError(f"認証のトークンが無い: {token}")
     rec = run_task(cfg, args.task, args.out, cond=args.cond, max_steps=args.max_steps, fake=args.fake,
-                   fake_oracle=args.fake_oracle, token_file=token, oracle_as_agent=args.oracle_as_agent)
+                   fake_oracle=args.fake_oracle, token_file=token, oracle_as_agent=args.oracle_as_agent,
+                   port_name=port_name, wait_quota=args.wait_quota, wait_poll_s=args.wait_poll_s)
     for s in rec["steps_run"]:
         u, ev = s.get("unit") or {}, s.get("eval") or {}
         print(f"step {s['k']} {s['name']} reward={ev.get('reward')} score={ev.get('score')} decision={u.get('decision')} "
@@ -504,7 +595,8 @@ def cmd_run(args):
               f"valid={s.get('valid')} tokens={s.get('tokens')} used_pt={s.get('used_pt')} v_peak={ev.get('peak_mib')} "
               f"oom={ev.get('oom_kills')}")
     print(f"cond={rec['cond']} user={rec['user']} stopped={rec.get('stopped')} boxes_left={rec['boxes_left']} "
-          f"run_tokens={rec.get('run_tokens')} run_seconds={rec.get('run_seconds')} memory={rec.get('memory')}")
+          f"run_tokens={rec.get('run_tokens')} run_seconds={rec.get('run_seconds')} wait_seconds={rec.get('wait_seconds', 0.0)} "
+          f"memory={rec.get('memory')}")
     return 0
 
 
@@ -516,12 +608,18 @@ def main(argv=None):
     r.add_argument("--out", required=True)
     r.add_argument("--cond", default="H0_continue",
                    help="比較条件（config/ms_run.json の conditions。既定は S3a のベースライン）")
+    r.add_argument("--port", choices=("agy", "claude"), default="agy",
+                   help="実装役の実行口（既定は agy）")
     r.add_argument("--max-steps", type=int, default=None)
     r.add_argument("--fake", action="store_true", help="偽物の agy（利用枠 0）")
     r.add_argument("--fake-oracle", action="store_true", help="段の 1 回目の偽物のターンの後に段の公式の solve.sh を当てる")
     r.add_argument("--oracle-as-agent", action="store_true",
                    help="--fake-oracle の solve.sh を実装役の uid で走らせる（非 root で段をこなせるかの測り）")
     r.add_argument("--token", default=None)
+    r.add_argument("--wait-quota", action="store_true",
+                   help="利用枠の安全弁に当たったらコンテナを生かしたままリセット回復まで待機する")
+    r.add_argument("--wait-poll-s", type=int, default=60,
+                   help="--wait-quota 待機時の利用枠ポーリング間隔（秒）")
     args = ap.parse_args(argv)
     return cmd_run(args)
 
