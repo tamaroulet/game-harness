@@ -131,11 +131,11 @@ premises:
   recheck_by: 2026-12-13
   used_by: [v4 設計 §2-6, v4 設計 §5, v4 設計 §6]
 - id: P-030
-  text: v3 を凍結して v4 の 3 層に移る。game-harness#377 はマージせずに閉じる。比べの土俵を公式のベンチ（FeatureBench を先に、SWE-EVO を長い課題に）に移す。細かいリセットはやめる。実戦（実際のゲーム開発。Unity などでの実開発）の想定は、賢いモデルに中くらいの仕事を一括で任せる形。公開する比べと証明（X-01〜X-03）は agy の Gemini のモデル 1 つで完結させ（モデルは P-032）、Claude の枠で公式のベンチは回さない。ハーネスは、細かいリセットに頼らず実戦にそのまま持ち越せる構造として設計し、検証用のモデルで確認する。制御核は、実行環境のアダプタとエージェントの実行口から切り離す。v1〜v3 の資産はタグ archive/pre-v4 で残し、main には残さない
+  text: v3 を凍結して v4 の 3 層に移る。game-harness#377 はマージせずに閉じる。比べの土俵を公式のベンチ（FeatureBench を先に、SWE-EVO を長い課題に）に移す。細かいリセットはやめる。実戦（実際のゲーム開発。Unity などでの実開発）の想定は、賢いモデルに中くらいの仕事を一括で任せる形。2026-12-05 の役割反転（DL-019）により、メイン単一オーナー（計画・設計・実装・調査・実験進行・公開資料）は agy の Gemini 枠に専念し、Phase 1 公式ベンチの実験役は Claude Code 定額枠の claude-sonnet-5-5（--effort medium）に専念する（モデルは P-032）。独立レビュー・別社反証は節目のみ別社枠で行う。ハーネスは、細かいリセットに頼らず実戦にそのまま持ち越せる構造として設計し、検証用のモデルで確認する。制御核は、実行環境のアダプタとエージェントの実行口から切り離す。v1〜v3 の資産はタグ archive/pre-v4 で残し、main には残さない
   kind: decision
-  basis: [操縦士の裁定（2026-11-13、v4 への移行の指示書と、PR の前の指示と、整理の指示）]
-  checked_at: 2026-11-13
-  recheck_by: 2026-12-13
+  basis: [操縦士の裁定（2026-11-13、v4 への移行の指示書と、PR の前の指示と、整理の指示）, 操縦士の裁定（2026-12-05、役割反転 DL-019 と S3a-Claude 18 段完走後の正本反映承認）]
+  checked_at: 2026-12-06
+  recheck_by: 2027-01-05
   used_by: [v4 憲章, v4 設計 §4-1, v4 設計 §4-4, v4 実験 §2]
 - id: P-031
   text: 3 段の形（上流で、人の受け入れの基準から検証できる形の要件の台帳を作る・中流で、1 つの仕事を 1 つの会話で走り切らせ、出口でトークン 0 の機械の検査（参照の完全さ・絞らないテスト・守るテストの不変。最後に合格した状態との差で読む）と、外からの実行検証と不変条件・性質の検査（実装役から独立に作って固め、区切りの出口で 1 回だけ作る）で押し返し、積み重ねでは合格した検査を非退行の関門に積み、段をまたぐ文脈の持ち方は測って決める・外側で、失敗の型の台帳から直し続ける）は、仕様の読み飛ばし・作った範囲だけで確認して終える早合点・参照の崩れ・退行・動かして初めて出る破綻を減らし、その上乗せの費用は手戻りの費用より小さい。この効きは、細かいリセットに依らない
@@ -146,12 +146,12 @@ premises:
   recheck_by: 2026-12-11
   used_by: [v4 設計 §4-2, v4 設計 §4-4, v4 設計 §7, v4 実験 §8]
 - id: P-032
-  text: ベンチの検証用のモデルは Gemini 4 Hydrogen（medium）を標準にし（X-01 の 1 課題目の燃費で決めた）、3.8 Flash は少数の課題で比べる候補にする。FeatureBench の課題は Fast（v1.1）から取り、4 つのイメージ（seaborn・mlflow・pandas・astropy）を中心に、大きい層は全部のイメージから取る（P-033）。正解のテストを見せるホワイトボックスでの比べはやめ、X-02 は段 1 の A の 4 課題で止めた。E-1 では、正解の実装と公式のテストを、実装役と検証役に見せずに、採点と、出口の 2 つの関門の誤検出の測りだけに使う。X-02 の前に分けた held-out の 14 課題は、E-1 の段 c を見送ったので、封を開けずに終える（操縦士の決め、2026-11-17）
+  text: Phase 1 公式ベンチの検証用実験役モデルは、2026-12-05 の役割反転（DL-019）および Phase 0 接続検証（Go）・S3a-Claude 18 段完走（6/18、週枠 17 pt）を経て、Claude Code 定額枠の claude-sonnet-5-5（--effort medium）を標準に確定した（旧標準の gemini-4-hydrogen-medium による既存記録は段 0 オフライン検査教材として保持し、基準線には混ぜない）。FeatureBench の課題は Fast（v1.1）から取り、4 つのイメージ（seaborn・mlflow・pandas・astropy）を中心に、大きい層は全部のイメージから取る（P-033）。正解のテストを見せるホワイトボックスでの比べはやめ、X-02 は段 1 の A の 4 課題で止めた。E-1 では、正解の実装と公式のテストを、実装役と検証役に見せずに、採点と、出口の 2 つの関門の誤検出の測りだけに使う。X-02 の前に分けた held-out の 14 課題は、E-1 の段 c を見送ったので、封を開けずに終える（操縦士の決め、2026-11-17）
   kind: decision
-  basis: [操縦士の裁定（2026-11-14、整理の PR の前の指示と、0-a の後の指示と、X-01 の 5 課題の後とホワイトボックスの校正の後の指示と、監査の後の決め）, 操縦士の決め（2026-11-17、G0-3 の後。FeatureBench の段 c・大きい 10 課題の H0・held-out を見送る）]
-  note: 2026-11-14 の X-01 の 1 課題目で、Hydrogen の週の利用枠の減りは 2 ポイント未満だったので、数の線により標準にした。Hydrogen は agy 1.5.3 の Gemini Models の週の枠で動き、Argon と Claude の枠を使わない。FeatureBench の通常の実行が F2P のテストのファイルを消して隠すことは、featurebench/infer/runtime.py（コミット 08b25d9）で確認した。ホワイトボックスをやめた理由は、ホワイトボックスの F2P のテストが正解の実装から作られたもので、実戦の受け入れの検証の事前の提示とは別物だから（監査、2026-11-14。設計 §4-2）。公式の API の値段（R-20261114-gemini-api-pricing。燃費の換算に使う）では、Hydrogen の入力と出力の単価は 3.8 Flash の 2026 年の値段の 2 倍で、2027-01-01 からの Flash の値段と同じ
-  checked_at: 2026-11-17
-  recheck_by: 2026-12-17
+  basis: [操縦士の裁定（2026-11-14、整理の PR の前の指示と、0-a の後の指示と、X-01 の 5 課題の後とホワイトボックスの校正の後の指示と、監査の後の決め）, 操縦士の決め（2026-11-17、G0-3 の後。FeatureBench の段 c・大きい 10 課題の H0・held-out を見送る）, 操縦士の裁定（2026-12-05、役割反転 DL-019）, docs/v4/experiments.md の §8-6（2026-12-06、S3a-Claude 18 段完走）]
+  note: 2026-11-14 の X-01 の 1 課題目で Hydrogen の週の利用枠の減りが 2 ポイント未満だったため当時の標準としたが、2026-12-05 に実験役を Claude Code 定額枠の config/claude_sandbox.json 固定（claude-sonnet-5-5 --effort medium）へ反転し、--wait-quota 安全弁（5h 残 20% 自動待機・週残 5% 一時停止）を設けた。FeatureBench の通常の実行が F2P のテストのファイルを消して隠すことは featurebench/infer/runtime.py（コミット 08b25d9）で確認済み。ホワイトボックスをやめた理由は、F2P のテストが正解の実装から作られたもので実戦の受け入れの検証の事前の提示とは別物だから（監査、2026-11-14。設計 §4-2）
+  checked_at: 2026-12-06
+  recheck_by: 2027-01-05
   used_by: [v4 設計 §4-1, v4 設計 §4-2, v4 設計 §5-1, v4 実験 §2, v4 実験 §3, v4 実験 §4, v4 実験 §5]
 - id: P-033
   text: 手元の Docker（WSL）は GPU を渡さない（NVIDIA の container toolkit は、2026-11-26 にも既定の apt に無く入れていない）。課題の設定で GPU を求める課題は始まらない。FeatureBench の Lite（v1.1）は 30 課題のうち 19 課題が GPU を求め、Fast（v1.1）の 100 課題は求めず、手元で正解のパッチが通る。CaP-X の Minimal（PyRoKi だけ）と状態 API の系統は、CPU だけで公式の課題と採点が成立する
@@ -234,20 +234,20 @@ premises:
   recheck_by: 2026-12-18
   used_by: [v4 設計 §4-2, v4 設計 §5-1, v4 設計 §7, v4 実験 §6（archive/swe_evo_s0.md）]
 - id: P-045
-  text: フェーズ 1 の土俵は 2 本主軸の直列のリレー。第 1 走者が Multi-step SWE（Klavis-AI、MIT。69 題からメモリ・ネットワーク・速さの採点・穴で絞ったクリーンの 14 題。dev は種つきの無作為の 2 題で、残りの 12 題は未開封の held-out の候補。要綱 1〜4・7）、第 2 走者が CaP-X（capgym/cap-x、MIT。Robosuite と LIBERO-PRO の特権の系統を、CPU だけの Minimal と状態 API で。Robosuite のシードの 2 行の最小の穴塞ぎを当て、主指標は task_completed。要綱 5〜7）。S3a はベースラインを H0_continue とし、H0_continue・H_continue・H_handoff を対等に比べる（第 1 関門を先に、第 2 関門は S3b）。Multi-step SWE では protect を外し、消えたテストの項目を退行に数えない。実装役は非 root（uid 1000）で、課題ごとに正解を uid 1000 で当てる 0b を取ってから使う。実験単体の上限は run_tokens 1,200 万・run_seconds 172,800 で、利用枠は枯渇寸前の安全弁（週 5%・5 時間 10%）だけを見る。主指標は段の完答（公式の二値の報酬）で、連続の点・new_capability・inherited_regression・失敗の 5 分類を並べる。VibePrevisBench は撤退、BenchCAD は CaP-X が不適のときの要綱 5 の予備、RoadmapBench は凍結。SlopCodeBench と SWE-Game Mode 4 は Stage 1 の後に撤退した
+  text: フェーズ 1 の土俵は 2 本主軸の直列のリレー。第 1 走者が Multi-step SWE（Klavis-AI、MIT。69 題からメモリ・ネットワーク・速さの採点・穴で絞ったクリーンの 14 題。dev は種つきの無作為の 2 題で、残りの 12 題は未開封の held-out の候補。要綱 1〜4・7）、第 2 走者が CaP-X（capgym/cap-x、MIT。Robosuite と LIBERO-PRO の特権の系統を、CPU だけの Minimal と状態 API で。Robosuite のシードの 2 行の最小の穴塞ぎを当て、主指標は task_completed。要綱 5〜7）。S3a はベースラインを H0_continue とし、H0_continue・H_continue・H_handoff を対等に比べる（第 1 関門を先に、第 2 関門は S3b）。Multi-step SWE では protect を外し、消えたテストの項目を退行に数えない。実装役は非 root（uid 1000）で、課題ごとに正解を uid 1000 で当てる 0b を取ってから使う。実験単体の上限は run_tokens 1,200 万・run_seconds 172,800 で、利用枠は枯渇寸前の安全弁（agy は週 5%・5 時間 10%、Claude 実験役は --wait-quota で 5 時間 20% 自動待機・週 5% 一時停止）だけを見る。主指標は段の完答（公式の二値の報酬）で、連続の点・new_capability・inherited_regression・失敗の 5 分類を並べる。VibePrevisBench は撤退、BenchCAD は CaP-X が不適のときの要綱 5 の予備、RoadmapBench は凍結。SlopCodeBench と SWE-Game Mode 4 は Stage 1 の後に撤退した
   kind: decision
   basis: [操縦士の裁定（2026-11-26、S1 の報告の判断点 10 件への裁定と、その前の指示書の主指標・setup のネットワーク・段の会話・2 本主軸・第 2 関門・予算の裁定）, docs/v4/experiments.md の §8]
   note: 現行の PC を正本の環境として進める（新しい PC は待たない。操縦士の裁定、2026-11-26）。SlopCodeBench と SWE-Game Mode 4 の母集団と分けと封（2026-11-20 の決め）は docs/v4/archive/phase1_scb_mode4.md の §6-2 にあり、その held-out（SlopCodeBench 20 問・Mode 4 の 23 ゲーム）は封を開けずに終える
-  checked_at: 2026-11-27
-  recheck_by: 2026-12-27
+  checked_at: 2026-12-06
+  recheck_by: 2027-01-05
   used_by: [v4 設計 §4-4, v4 設計 §7, v4 実験 §8]
 - id: P-046
-  text: 実装役のコンテナを Docker の内部のネットワークだけにつなぎ、許可リストのプロキシ（tinyproxy 1.11.0）を外への道にすると、許可した宛先だけに届き、直の接続と生の TCP はどこにも届かない。許可はモデルの API（agy の 3 つの宛先）だけにし、パッケージのレジストリ（PyPI・npm・crates.io・Go のプロキシとミラー）とコードの置き場（GitHub）は塞ぐ（境界の検査で、プロキシ越しにも直にも届かないことを走りの前ごとに確認する）。agy 1.5.3 は、root の持ち物で書き換えのできない ~/.gemini/config/hooks.json のフック（PreToolUse で、search_web・read_url_content・ブラウザ系などの Web の道具と、下位エージェントとワークフローの口を deny）を uid 1000 で読み込み、uid 1000 からはフックを書き換え・消し・移しできない。本物の agy 1.5.3 は、このフックで search_web と invoke_subagent を止めた（どちらもステップが DONE にならず ERROR で終わり、下位エージェントは作られなかった）
+  text: 実装役のコンテナを Docker の内部のネットワークだけにつなぎ、許可リストのプロキシ（tinyproxy 1.11.0）を外への道にすると、許可した宛先だけに届き、直の接続と生の TCP はどこにも届かない。許可はモデルの API（agy の 3 つの宛先）だけにし、パッケージのレジストリ（PyPI・npm・crates.io・Go のプロキシとミラー）とコードの置き場（GitHub）は塞ぐ（境界の検査で、プロキシ越しにも直にも届かないことを走りの前ごとに確認する）。agy 1.5.3 は、root の持ち物で書き換えのできない ~/.gemini/config/hooks.json のフック（PreToolUse で、search_web・read_url_content・ブラウザ系などの Web の道具と、下位エージェントとワークフローの口を deny）を uid 1000 で読み込み、uid 1000 からはフックを書き換え・消し・移しできない。本物の agy 1.5.3 は、このフックで search_web と invoke_subagent を止めた（どちらもステップが DONE にならず ERROR で終わり、下位エージェントは作られなかった）。Claude 実行口（harness/claude_port.py・config/claude_sandbox.json）も同様に、Anthropic API の 4 ホストのみを許可リストにし、隔離 HOME と root:root 444 設定で境界検査（BOUNDARY_OK）を毎段確認する
   kind: measured
   basis: [docs/v4/archive/phase1_checks.md の §6-3 の確認（2026-11-20、利用枠 0）, docs/v4/archive/phase1_checks.md の §6-5 の deny の確認（2026-11-22、本物の agy）, docs/v4/experiments.md の §8-5（2026-11-25〜26、レジストリを塞いだ後の Gate 1 と Multi-step SWE の境界の検査）]
   note: レジストリを塞いだのは操縦士の決め（2026-11-25。実在の OSS の答えの配布物を取らせない）。止める道具は 32（名前の全部は harness/agy_port.py）。init が返す道具の一覧（60）は IDE の側の一覧で、agy 1.5.3 の CLI がモデルに渡す道具は、実行ファイルの oneharness の組（14）と見られる。32 のうちこの組にあるのは search_web・invoke_subagent・define_subagent・manage_subagents の 4 つで、残りの 28 は版が変わっても止まるよう残す。止めた道具のステップが DONE で終わった走りは無効にする。実装役が root（uid 0）のベンチでは、走りの後に hooks.json とスクリプトの実体の SHA-256 を照らすことが守りになる。SlopCodeBench の採点の再現性の事実（UV_EXCLUDE_NEWER・.evaluation_tests の抜け道）は docs/v4/archive/phase1_scb_mode4.md の §6-3
-  checked_at: 2026-11-26
-  recheck_by: 2026-12-26
+  checked_at: 2026-12-06
+  recheck_by: 2027-01-05
   used_by: [v4 設計 §5-1, v4 実験 §8-5]
 - id: P-048
   text: Multi-step SWE（Klavis-AI、コミット 346719b）の 69 題を、実装役と採点のメモリ 12 GiB 以下・正解の solve.sh にネットワークらしい命令と深い clone が無い・速さを採点に使わない、で絞ると 18 題で、本物の実装か採点の期待の出力が環境か採点のイメージにある穴の 4 題を除くとクリーンの 14 題。dev の 2 題（pandas 8 段・ooxml 10 段）のオフラインの 0b は、解答ありが全段 1.0、解答なしが全段 0.0。段の報酬は二値で（69 題のうち 51 題の helpers.sh が 1.0 ちょうど以外を 0 に丸める）、前の段の取り残しは次の段の関門 B を 0 にする。段ごとに新しい会話の素の A は、pandas の 1・2 段で完答 0（連続の点 0.80 と 0、計 3.68 ポイント）。差の読みに直した第 1 関門（pyflakes の未定義の名と構文の誤り・群 1・積んだ非退行の項目。Go はビルドとテスト）は、正解を uid 1000 で当てる通しで、2 題の全段を 1 回目で通した（誤った押し返し 0）
@@ -265,3 +265,11 @@ premises:
   checked_at: 2026-11-26
   recheck_by: 2026-12-26
   used_by: [v4 設計 §4-4, v4 設計 §8, v4 実験 §8-4]
+- id: P-050
+  text: Multi-step SWE の dev 2 題 18 段に対する素のチャット（H0_continue・claude-sonnet-5-5 medium・--port claude --wait-quota）の基準線実測（S3a-Claude）は、完答 6/18（33.3%：pandas 1/8・連続スコア平均 0.3418、ooxml 5/10・連続スコア平均 0.9764）、週枠消費 17 pt（pandas 4 pt・ooxml 13 pt）、実働 118.4 分、API 換算 $30.03、自動圧縮 0 回（最大コンテキスト 865,675）、残存コンテナ 0・OOM 0。ビルド破綻と大規模な既存退行は 0 件（ooxml 全 10 段 gate=1）で、失敗 12 段はすべて段出口での 1〜8 件の仕様・境界取りこぼし（pandas Step 3 の名指し要件 set-output 1 件残存は Steps 4〜8 の carried_mean=0.0 へ連鎖）。素の A に十分な落ちの余地がある（憲章 §5）
+  kind: measured
+  basis: [docs/v4/experiments.md の §8-6（2026-12-06、S3a-Claude 18 段実測）]
+  note: 5 時間枠リセット待機を跨いだ直後の cache_creation_tokens は、pandas Step 3（待機 2,601.0 秒）で 79,949（直前段比 -126,152）、ooxml Step 7（待機 13,619.5 秒・直前末尾文脈 456,633）で 493,258（直前段比 +420,251・単独 2 pt 消費）となり、長い待機では 5 分キャッシュ失効による全量再構築が起きる
+  checked_at: 2026-12-06
+  recheck_by: 2027-01-05
+  used_by: [v4 設計 §4-1, v4 設計 §12, v4 実験 §8-6, v4 実験 §8-8]
