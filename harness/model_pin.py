@@ -122,6 +122,9 @@ def agent_configs(root=ROOT):
     p = Path(root) / "config" / "agy_sandbox.json"   # ベンチの実行口の agy（harness/agy_port.py。scb_run・sweg_run）
     if p.exists():
         out.append(("config/agy_sandbox.json の agent", json.loads(p.read_text(encoding="utf-8"))["agent"], "model_name"))
+    p = Path(root) / "config" / "claude_sandbox.json"   # ベンチの実行口の claude（harness/claude_port.py）
+    if p.exists():
+        out.append(("config/claude_sandbox.json の agent", json.loads(p.read_text(encoding="utf-8"))["agent"], "model"))
     return out
 
 

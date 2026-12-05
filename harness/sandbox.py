@@ -184,13 +184,17 @@ def env_args(env):
     return out
 
 
-def net_check(box, sbx, env=None):
+def net_check(box, sbx, env=None, allow=None):
     """境界の検査。netcheck.py は標準入力で渡してコンテナに写さず、検査の一時のフォルダは消す。
     実装役が始まる前に、検査が /tmp と ~/.cache に何も残していないこと（residue が空）も合格の条件にする。
-    env は exec に足す環境（ベンチの手順が起こしたコンテナで、プロキシの環境を実装役のプロセスにだけ渡すとき）。"""
+    env は exec に足す環境（ベンチの手順が起こしたコンテナで、プロキシの環境を実装役のプロセスにだけ渡すとき）。
+    allow を渡すと NETCHECK_ALLOW として検査対象の許可ホストを切り替える。"""
     uid = sbx["uid"]
+    run_env = dict(env or {})
+    if allow:
+        run_env["NETCHECK_ALLOW"] = ",".join(allow)
     before = scratch(box, sbx)
-    code, out = sh(["docker", "exec", "-i", "--user", f"{uid}:{uid}"] + env_args(env) + [box, "python3", "-"],
+    code, out = sh(["docker", "exec", "-i", "--user", f"{uid}:{uid}"] + env_args(run_env) + [box, "python3", "-"],
                    input=(ASSETS / "netcheck.py").read_text(encoding="utf-8"), timeout=300)
     as_root(box, "rm -rf /tmp/scb-netcheck-*", timeout=60)
     residue = sorted(scratch(box, sbx) - before)

@@ -1,0 +1,36 @@
+{
+  "_comment": "実装役 claude（WSL /opt/tools/claude-2.1.302/claude）の実行層（harness/claude_port.py・harness/sandbox.py）。モデルは agent.model で明示固定し、走りの後に modelUsage と照合する（harness/model_pin.py）。",
+  "agent": {
+    "cli": "claude",
+    "binary": "/opt/tools/claude-2.1.302/claude",
+    "binary_sha512": "cfd6ddd46be150e174eb8a3206c4399d2aff50bc4c5a32dfa131dc2fffeda3073fb1afe99d694ab977cc479d42abbf041811987243c0d1df027f0a30f57c8204",
+    "headless_flag": "-p",
+    "auto_approve_flag": "--dangerously-skip-permissions",
+    "model_flag": "--model",
+    "model": "claude-sonnet-5-5",
+    "model_name": "claude-sonnet-5-5",
+    "effort": "medium",
+    "auxiliary_models": ["claude-haiku-4-", "claude-haiku-5-"],
+    "output_format_args": ["--output-format", "stream-json", "--verbose"],
+    "disallowed_tools": ["WebSearch", "WebFetch", "Agent", "Task"],
+    "extra_flags": ["--strict-mcp-config"],
+    "token": "/home/bench/.claude/.credentials.json",
+    "quota_user": "bench"
+  },
+  "sandbox": {
+    "_comment": "実装役は非 root（uid 1000）。作業場は workdir にマウントし、HOME は uid に渡す",
+    "uid": 1000,
+    "home": "/home/agent",
+    "workdir": "/workspace"
+  },
+  "network": {
+    "_comment": "実装役のコンテナは内部のネットワークだけにつなぎ、外への道は許可リストのプロキシだけ（Anthropic API のみ。パッケージのレジストリは塞ぐ）",
+    "internal": "scb-int",
+    "proxy_name": "scb-egress",
+    "proxy_image": "scb-egress:tinyproxy",
+    "proxy_port": 8888,
+    "allow": ["api.anthropic.com", "claude.ai", "platform.claude.com", "console.anthropic.com"]
+  },
+  "_quota_guard_comment": "安全弁：Claude 5 時間枠 20% 未満で自動待機、週枠 5% 未満で一時停止しリセット待ちする（--wait-quota 時）",
+  "quota_guard": {"claude-5h": 0.20, "claude-weekly": 0.05}
+}

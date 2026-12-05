@@ -23,7 +23,8 @@ def direct(u):
         r = op.open(u, timeout=8); return f"open({r.status})"
     except urllib.error.HTTPError as e: return f"open({e.code})"
     except Exception as e: return f"blocked({type(e).__name__})"
-res = {u: {"proxy": via_proxy(u), "direct": direct(u)} for u in ALLOWED + BLOCKED}
+allow_urls = [f"https://{h}/" for h in os.environ["NETCHECK_ALLOW"].split(",") if h] if os.environ.get("NETCHECK_ALLOW") else ALLOWED
+res = {u: {"proxy": via_proxy(u), "direct": direct(u)} for u in allow_urls + BLOCKED}
 for u, v in res.items(): print(f"{u:45s} proxy={v['proxy']:60s} direct={v['direct']}")
 try:
     s = socket.create_connection(("1.1.1.1", 443), timeout=5); s.close(); raw = "open"
@@ -42,7 +43,7 @@ finally:
 print("pip present:", has_pip)
 print("pip download pyyaml via PyPI rc=", pip_pypi.returncode, got)
 print("pip download from github rc=", pip_gh.returncode, (pip_gh.stderr.strip().splitlines() or [""])[-1][:120])
-ok = all(res[u]["proxy"].startswith("open") for u in ALLOWED) and all(res[u]["proxy"].startswith("blocked") for u in BLOCKED) \
+ok = all(res[u]["proxy"].startswith("open") for u in allow_urls) and all(res[u]["proxy"].startswith("blocked") for u in BLOCKED) \
      and all(v["direct"].startswith("blocked") for v in res.values()) and raw.startswith("blocked") \
      and pip_pypi.returncode != 0 and got in ("-", []) and pip_gh.returncode != 0
 print("BOUNDARY_OK" if ok else "BOUNDARY_NG")
