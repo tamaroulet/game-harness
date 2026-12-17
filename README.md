@@ -1,37 +1,52 @@
 # game-harness
 
-ゲーム開発のための自律開発ハーネスの研究と実装です。人はゲームの創作の上流（企画・世界観・設計の大枠・創作の判断）に専念し、下の層の実装と検証をエージェントに任せます。そのためのハーネスを、素のチャットのエージェントと公平に比べ、どこまで素のチャットで足り、どこからハーネスが効くか（損益分岐点）を、公式のベンチで検証して公開します。
+> **ステータス：検証完了・アーカイブ（2026-12-16）**
+> 最新コーディングエージェント（主に `claude-sonnet-5-5 --effort medium`＋Claude Code CLI）に対し、**公開ベンチマーク 5 本の実測監査**および**汎用外付けハーネス 5 系統の公平比較・一次反証**を行った実証検証リポジトリです。
+>
+> **まずはこちらを参照してください → [実証検証レポート（`docs/report/final_report.md`）](docs/report/final_report.md)**
 
-- 正本は [docs/v4/](docs/v4/README.md) の 3 層です：[憲章](docs/v4/charter.md)（目的と変えない条件）・[設計と仮説](docs/v4/design.md)・[実験と計画](docs/v4/experiments.md)。
-- 経緯・全ファイル構成・処理フローを体系的に把握したい場合は、解説ガイド [docs/guide/README.md](docs/guide/README.md) を参照してください。
-- 実戦（実際のゲーム開発）では、その時点で最も賢いモデルに、まとまった仕事を 1 つの会話で一括で任せます。公開する比べと証明は、agy の Gemini のモデル 1 つで行います（標準は Gemini 4 Hydrogen の medium。校正 X-01 の 1 課題目で燃費を測って決めました）。
-- 系の役目は 3 段です（[設計と仮説](docs/v4/design.md)の §4）。上流は、人の企画と受け入れの基準から、仕事と、検証できる形の要件の台帳を作ります。中流（ハーネス）は、1 つの仕事を 1 つの会話で走り切らせ、出口で、トークン 0 の機械の検査と、外からの実行検証と不変条件の検査（実装役から独立に作って固める）で未完成と退行を押し返し、合格した検査を次の仕事の非退行の関門に積みます。外側は、走りの記録の失敗の型から直し続けます。テストを実装の前に作って見せる形も、仕様だけから細かい単体テストを作る形も採りません。
-- フェーズ 1 の公開ベンチは、ソフトの連続の積み上げの Multi-step SWE と、3D の空間と物理の CaP-X の 2 本です（[実験と計画](docs/v4/experiments.md)の §8）。
+---
 
-## 中身
+## 主な発見（要約）
 
-| 置き場 | 中身 |
+「人は創作の上流（企画・設計・判断）に専念し、下流の実装・検証・長尺の非退行維持をエージェントと機械的検証ハーネスに任せる」という構想のもと、素のチャット型エージェント（標準 CLI）と外付けハーネスを同一条件（モデル固定・非 root コンテナ隔離・公式採点遮断・キャッシュ重複排除コスト計測）で公平比較しました。
+
+1. **実測した公開ベンチマーク 5 本は、いずれも最新モデル＋標準 CLI の評価土俵として不適格だった**
+   - **採点環境とフィードバック環境の同一性による即時飽和**：`CaP-X Minimal`（MuJoCo・19/20、計 `$0.67`）、`PACE-Bench`（Box2D・開発用 4/5、計 `$0.79`）
+   - **全通過必須（All-or-Nothing）採点による実質飽和の錯覚**：`Multi-step SWE`（二値完答 6/18＝33.3% ⇔ 連続テスト通過率 `ooxml` 10 段平均 97.64%・`pandas` 第 2 段 99.92%、自動文脈圧縮 0 回・既存退行 0 件）、`SlopCodeBench`（最終チェックポイント通過率 93.2% 飽和）
+   - **仕様外隠し要求による汚染**：`GameLogicBench`（Godot 4.4・失敗セルの 83%＝29/35 が課題文と公開プレビューに未記載の隠し採点条件、除外後 96.1% 飽和）
+2. **汎用外付けハーネス 5 系統は、素の標準 CLI を安定して上回れなかった**
+   - 入口の資料無欠損抽出、実装前の読取専用契約レビュー、同一会話内の自己点検、静的 AST／テスト網羅検査、独立事後 LLM 検証の 5 系統を単体検品（既知失敗の検知率 Recall・正解実装への誤爆率）と本番比較で検証した結果、大半が **正解実装への誤爆**・**既知失敗の見逃し（Recall = 0）**・**2〜3 倍のコスト増** に終わりました。
+3. **評価設計の 3 原則を確立し、公開ベンチ探索を終了した**
+   - ① 連続スコア非飽和ゲート（90% 超の微差飽和を即却下）、② 本番前の単体検品ゲート（Recall > 0 かつ誤爆検証）、③ 決定論・隔離・モデル固定の機械保証を確立しました。
+   - 一方で、汎用外付けハーネスはモデルと標準 CLI の進化に吸収されやすく、現行モデル（長大コンテキスト・自動圧縮 0 回）を崩壊させる数十〜数百段規模の検証は既製ベンチの不在と個人規模の計算資源を超えるため、本実証記録をもって検証を区切りとしました。
+
+---
+
+## リポジトリ構成
+
+ドキュメントは **「実証検証レポート（`docs/report/`）」** と **「文献調査・前提台帳（`docs/reference/`）」** の 2 層で構成しています。
+
+| パス | 内容 |
 |:--|:--|
-| `docs/v4/` | 正本の 3 層と、整理の計画 |
-| `docs/research/` | 調べものの記録。主張ごとに出典と抜粋があり、抜粋は出典の本文で機械に照合する |
-| `docs/design/` | 調べ方の規則（`research_protocol.md`）と前提の台帳（`premises.yaml`） |
-| `harness/` | 部品：制御核（`core`）、Multi-step SWE の実行口（`ms_run`）と実行環境のアダプタ（`ms_adapter`）と WSL の安全網（`ms_watch`）、実行口の共通の層（閉じ込めの `sandbox`・agy の実行口の `agy_port`）、閉じた土俵の実行口と道具（記録の再現のために残す：SlopCodeBench の `scb_run`・SWE-Game Mode 4 の `sweg_run`・dev の見張り `phase1_dev`・RoadmapBench の `rb_run`・VibePrevisBench の `vpb_run`・FeatureBench の `fb_agy`・`fb_gate_probe`・`fb_ground`・`fb_replay`・SWE-EVO の `swe_s0`・`swe_run`）、エージェントの実行口（`agy_stream`・`agy_pinned`・`agent_cli`・利用枠の読み `agy_quota`）、調べもの（`research`・`research_verify`・`premises`）、モデルの固定（`model_pin`）、土台（`proc`・`job_object`・`exitcode`・`machine`） |
-| `tests/` | 部品の試験 |
-| `config/` | 部品の設定 |
-| `.github/` | CI（試験・前提の台帳・モデルの固定）と、承認のチェック（`ms4:approved` のラベル） |
+| **`docs/report/final_report.md`** | **実証検証レポート本論（問い・実験基盤・5 ベンチ監査・5 系統反証・結論）** |
+| `docs/report/details/` | 一次データ明細 4 本：[`software_evaluation.md`](docs/report/details/software_evaluation.md)（ソフト多段＋5 系統反証）・[`physics_evaluation.md`](docs/report/details/physics_evaluation.md)（物理・3D ベンチ 4 本監査）・[`benchmark_survey.md`](docs/report/details/benchmark_survey.md)（公開ベンチ 30 本超の採否一覧）・[`timeline.md`](docs/report/details/timeline.md)（3 ヶ月の検証経緯と履歴補足） |
+| `docs/reference/` | CI 自動検証対象の文献調査・前提データ：設計前提台帳（[`premises.yaml`](docs/reference/premises.yaml)）・調査規約（[`research_protocol.md`](docs/reference/research_protocol.md)）・機械照合済み外部調査記録 15 件（`literature/`） |
+| `harness/` | 共通制御核（`core.py`）・モデル固定照合（`model_pin.py`）・非 root 隔離（`sandbox.py`）・ベンチマーク実行基盤・文献照合基盤 |
+| `tests/` | 上記基盤の自動単体試験（338 件） |
+| `config/` / `.github/` | モデル固定・隔離・調査設定、および Windows / Linux 両環境での CI ワークフロー |
 
-ハーネスの制御核（要件の台帳・検証の手順の形・1 つの単位を 1 つの会話で進める周回・検証の関門・仕事の列を順に回す積み重ねの周回 `Chain`・安全停止と人の再開の要約・改廃・第 2 関門の差し替えの口）は `harness/core.py` にあります。制御核は実行環境とモデルを知らない形にし、アダプタだけを替えて Unity の実開発へ持ち込みます（[設計と仮説](docs/v4/design.md)の §5-1）。
+※ **収録コードの範囲**：`harness/` には共通制御核 `core.py`・隔離・モデル固定・`Multi-step SWE` 実行基盤・文献検証基盤等を収録しています。12 月本戦の個別検証スクリプト群（Claude Code CLI アダプタ・5 系統ハーネス検証モジュール・物理ベンチ専用アダプタ群）はいずれも `harness/core.py`（無改変）を呼び出す外付け実験コードとしてローカル実行しており、`main` には未収録です（詳細は [final_report.md §2](docs/report/final_report.md#リポジトリ収録コードとローカル実験コードの境界)）。
 
-## 検証の仕方
+---
 
-Python 3.12 と `pip install -r requirements.lock` の後に、リポジトリの根で次を走らせます。CI も同じものを Windows と Linux で走らせます。
+## 自動テストの再現手順
 
-```
+Python 3.12 環境で以下を実行すると、共通制御核・モデル固定・文献照合・前提台帳の整合性を再現検証できます（CI でも Windows と Linux で同一コマンドを実行しています）。
+
+```bash
+pip install -r requirements.lock
 python -m unittest discover -s tests
-python -m harness.premises check --strict
+python -m harness.premises check --strict --today 2026-11-27
 python -m harness.model_pin
 ```
-
-## v1〜v3 の記録
-
-2026-09〜11 の v1〜v3（自作の課題での比べ、H ライン、総監督、古いゲームの線など）の文書・コード・ランの記録は、タグ [`archive/pre-v4`](https://github.com/tamaroulet/game-harness/tree/archive/pre-v4) にあります。main には戻しません。v3 の最後の計画は [direction_and_plan_v3.md](https://github.com/tamaroulet/game-harness/blob/archive/pre-v4/docs/design/direction_and_plan_v3.md)（2026-11-13 に凍結）です。

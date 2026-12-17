@@ -1,4 +1,4 @@
-"""前提の台帳（W-123、ADR-004 の K-15）：docs/design/premises.yaml の形と、期限切れの検出（harness/premises.py）。
+"""前提の台帳（W-123、ADR-004 の K-15）：docs/reference/premises.yaml の形と、期限切れの検出（harness/premises.py）。
 
     python -m unittest tests.test_premises -v
 """
@@ -95,7 +95,7 @@ class Expiry(unittest.TestCase):
 
 
 class Strength(quiet.Quiet, unittest.TestCase):
-    """根拠の強さ（docs/design/research_protocol.md §6）。"""
+    """根拠の強さ（docs/reference/research_protocol.md §6）。"""
 
     def weak(self, claims):
         with tempfile.TemporaryDirectory() as d:
