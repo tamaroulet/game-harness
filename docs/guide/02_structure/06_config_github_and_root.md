@@ -1,9 +1,9 @@
 # 06. 設定ファイル・CI/CD・ルート構成の詳細一覧
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース（試作拡張設定は Draft PR #400 へ保全中）。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
 - **対象範囲**: `config/`（20 ファイル）、`.github/`（5 ファイル）、`.claude/`（1 ファイル）、およびリポジトリルート（5 ファイル）の合計 31 ファイル。
-- **検証済みの事実**: 上記全 31 ファイルの実体、記述内容、サイズ、および `harness/` や GitHub Actions CI との連携動作。
-- **未検証・検討中の範囲**: Draft PR #400 に含まれる新規設定ファイル（`config/ms_ledger_prompt.md`・`config/ms_verifier_prompt.md`）および `config/ms_run.json` の試作拡張は `main` 未統合です。
+- **検証済みの事実**: 上記全 31 ファイルの実体、記述内容、および `harness/` や GitHub Actions CI との連携動作。
+- **アーカイブ対応**: `.github/workflows/harness-tests.yml` の前提台帳検査は、2026-11-27 凍結スナップショットの整合性を恒久検証するため `--today 2026-11-27` 固定へ更新しています。
 
 ---
 
@@ -55,7 +55,7 @@
 
 | ファイルパス | サイズ | 役割とセキュリティ設計 |
 | :--- | :---: | :--- |
-| [`.github/workflows/harness-tests.yml`](../../../.github/workflows/harness-tests.yml) | 2,219 B | **自動テスト CI（継続的インテグレーション）**。`main` への push およびすべての PR に対し、`windows-latest`（`test` ジョブ）と `ubuntu-latest`（`test-linux` ジョブ）の両方で Python 3.12 を用意し、① `unittest discover -s tests`、② `harness.premises check --strict`、③ `harness.model_pin` を自動実行します。同一 PR への追加 push で古い実行を自動キャンセルします。 |
+| [`.github/workflows/harness-tests.yml`](../../../.github/workflows/harness-tests.yml) | — | **自動テスト CI（継続的インテグレーション）**。`main` への push およびすべての PR に対し、`windows-latest`（`test` ジョブ）と `ubuntu-latest`（`test-linux` ジョブ）の両方で Python 3.12 を用意し、① `unittest discover -s tests`、② `harness.premises check --strict --today 2026-11-27`、③ `harness.model_pin` を自動実行します。同一 PR への追加 push で古い実行を自動キャンセルします。 |
 | [`.github/workflows/approval.yml`](../../../.github/workflows/approval.yml) | 2,359 B | **承認必須チェック `approval`**。通常の `pull_request` ではなく `pull_request_target` トリガーを用い、PR 側のコードではなく保護された既定ブランチ（`main`）先端の定義と承認者一覧をチェックアウトして判定を実行するため、PR 内でワークフローを書き換えて承認チェックを回避する行為を防ぎます。 |
 | [`.github/scripts/ms4_approval_gate.py`](../../../.github/scripts/ms4_approval_gate.py) | 4,918 B | **承認判定スクリプト**。PR への新規コミット push（`synchronize`）イベント時は即座に `ms4:approved` ラベルを API で剥奪して再承認を要求します。ラベル付与等のイベント時は、① PR 現在の `head.sha` とイベント SHA の一致、② `ms4:approved` ラベルの存在、③ 最後のラベル付与者が承認者一覧に含まれること、の 3 点を GitHub API で照合します。 |
 | [`.github/ms4-approvers`](../../../.github/ms4-approvers) | 409 B | `ms4:approved` ラベル付与権限を持つ承認者の GitHub ユーザー名一覧（1 行 1 名）。 |
@@ -70,6 +70,6 @@
 | [`.claude/settings.json`](../../../.claude/settings.json) | 42 B | リポジトリ内の Claude Code プロジェクト設定（最小権限 JSON、高リスク変更パス区分 `tier2` の対象）。 |
 | [`.gitattributes`](../../../.gitattributes) | 210 B | テキストファイルの改行コードを LF に固定し、Windows 環境での書き込みによる CRLF 混入を防ぐ設定。 |
 | [`.gitignore`](../../../.gitignore) | 25 B | Python バイトコードキャッシュ（`__pycache__/`）を Git 追跡対象から外す設定。 |
-| [`CLAUDE.md`](../../../CLAUDE.md) | 3,517 B | リポジトリ作業規約。正本 3 層の扱い、秘密情報や未開封課題 ID の公開禁止、標準技術用語の使用、モデル固定規則、コンテナバッチ実行前の事前確認ルールを規定します。 |
-| [`README.md`](../../../README.md) | 4,775 B（※） | リポジトリの公開トップページ。プロジェクトの目的、正本 3 層と各ディレクトリの概要、ローカル検証手順、タグ `archive/pre-v4` への案内を記載します（※`d3aa3b6` 時点は 4,775 B、本ガイドへの導線 1 行を追記した本整理ブランチ上では 4,959 B）。 |
+| [`CLAUDE.md`](../../../CLAUDE.md) | — | リポジトリ運用規約（アーカイブ状態）。`docs/report/`・`docs/guide/`・`docs/reference/` の位置づけ、秘密情報・未開封課題 ID の公開禁止、標準技術用語、モデル固定・自動テスト検証手順を規定します。 |
+| [`README.md`](../../../README.md) | — | リポジトリの公開トップページ。プロジェクトの目的、主要な発見 3 点、`docs/report/final_report.md` と `docs/guide/README.md` への導線、収録コード境界、ローカル再現テスト手順を記載します。 |
 | [`requirements.lock`](../../../requirements.lock) | 148 B | ハーネスおよび CI が使う Python 外部依存パッケージのバージョン固定ファイル（現在は `pyyaml==6.0.3` のみで、標準ライブラリ中心の軽量構成を維持）。 |

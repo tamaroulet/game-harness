@@ -1,9 +1,9 @@
 # 02. 処理フロー（2）：実行隔離・不正回避防止・利用枠とリソース監視の仕組み
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
 - **対象範囲**: 公平な比較実験と安全な無人実行を保証する 6 つの防御層（ネットワーク隔離、ツール遮断フック、非 root 権限分離、モデル固定照合、利用枠・予算・WSL リソース監視、非公開データ漏洩防止）の具体的な動作フロー。
 - **検証済みの事実**: [`harness/sandbox.py`](../../../harness/sandbox.py)・[`harness/agy_port.py`](../../../harness/agy_port.py)・[`harness/model_pin.py`](../../../harness/model_pin.py)・[`harness/ms_run.py`](../../../harness/ms_run.py)・[`harness/ms_watch.py`](../../../harness/ms_watch.py)・[`harness/phase1_dev.py`](../../../harness/phase1_dev.py)・`config/agy_sandbox/*` の実実装、単体テスト、および実機でのフック遮断確認・ネットワーク境界確認・基準測定結果。
-- **未検証・検討中の範囲**: なし（`main` に統合済みの現行運用仕様。将来 Phase 2 で Unity と接続する際は、Windows ホスト側クローン連携の境界検証を追加する予定です）。
+- **アーカイブ対応**: 12 月の本戦（Claude Code CLI および物理・3D ベンチマーク比較）でも、同じ非 root 隔離・許可リスト通信制限・モデル固定照合の原則を適用して実行しました。
 
 ---
 

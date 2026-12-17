@@ -1,9 +1,9 @@
 # 03. 外部調査・前提管理・プロセス基盤（`harness/` 7 モジュール）
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
 - **対象範囲**: `harness/` 配下の外部調査・前提台帳検査モジュール 3 件（`research.py`・`research_verify.py`・`premises.py`）および OS・プロセス・ローカルパス基盤モジュール 4 件（`proc.py`・`job_object.py`・`exitcode.py`・`machine.py`）。
-- **検証済みの事実**: 上記 7 モジュールの実装・CLI エントリーポイント、および `tests/` 内の単体テスト通過（CI で `python -m harness.premises check --strict` を必須実行）。
-- **未検証・検討中の範囲**: なし（`main` に統合済みの確定基盤。ただし `research.py` の別社モデル反証段階 `agy` は、ホスト側のグローバル設定混入を防ぐコンテナ化が完了するまで運用を保留しています）。
+- **検証済みの事実**: 上記 7 モジュールの実装・CLI エントリーポイント、および `tests/` 内の単体テスト通過（CI で `python -m harness.premises check --strict --today 2026-11-27` を必須実行）。
+- **アーカイブ対応**: 外部調査記録および前提台帳の既定参照パスは `docs/reference/` へ統合されています。
 
 ---
 
@@ -18,7 +18,7 @@
 | :--- | :---: | :--- | :--- |
 | [`research.py`](../../../harness/research.py) | 20,089 B | **現行（運用基盤）** | 外部調査キュー実行、調査役 CLI 呼び出し、出典照合の連携、Markdown/JSON 記録出力 |
 | [`research_verify.py`](../../../harness/research_verify.py) | 4,591 B | **現行（運用基盤）** | 調査結果の出典 URL を実際に HTTP 取得し、引用抜粋が本文に実在するか機械照合 |
-| [`premises.py`](../../../harness/premises.py) | 6,910 B | **現行（CI 必須）** | [`docs/design/premises.yaml`](../../../docs/design/premises.yaml) のスキーマ・出典強度・再確認期限（`recheck_by`）の検査 |
+| [`premises.py`](../../../harness/premises.py) | 6,910 B | **現行（CI 必須）** | [`docs/reference/premises.yaml`](../../reference/premises.yaml) のスキーマ・出典強度・再確認期限（`recheck_by`）の検査 |
 | [`proc.py`](../../../harness/proc.py) | 3,788 B | **現行（土台）** | UTF-8 強制・タイムアウト付きサブプロセス起動・CLI 実行パス解決 |
 | [`job_object.py`](../../../harness/job_object.py) | 4,689 B | **現行（土台）** | Windows Job Object（`KILL_ON_JOB_CLOSE`）による子孫プロセスツリー全体の確実な強制終了 |
 | [`exitcode.py`](../../../harness/exitcode.py) | 1,405 B | **現行（土台）** | CLI スクリプト終了コードの 3 値（`0` 正常 / `1` 不合格 / `2` 環境異常）正規化 |
@@ -31,9 +31,9 @@
 ### 2-1. `harness/research.py`（外部調査の実行管理）
 - **なぜ独立させているか**: 調査の問い・実行モデル・出力スキーマ・出典検証を一連の自動処理手順として固定し、根拠の曖昧な技術判断を排除するためです。
 - **主要な機能・関数**:
-  - `load_config` / `read_question` / `question_problems`: [`config/research.json`](../../../config/research.json) を読み込み、調査クエリ文書（[`docs/design/research_protocol.md`](../../../docs/design/research_protocol.md) 準拠）の必須見出しを検査します。
+  - `load_config` / `read_question` / `question_problems`: [`config/research.json`](../../../config/research.json) を読み込み、調査クエリ文書（[`docs/reference/research_protocol.md`](../../reference/research_protocol.md) 準拠）の必須見出しを検査します。
   - `build_prompt` / `call` / `extract_json` / `shape_problems`: [`config/research_instruction.md`](../../../config/research_instruction.md) と質問を結合して CLI（`claude`・`claude-deep`・`agy`）を呼び出し、出力が [`config/research_schema.json`](../../../config/research_schema.json) の形式（主張 ID・出典 URL・引用抜粋・出典階層 `primary/secondary/community` 等）を満たすか検査します。
-  - `record` / `ask` / `enqueue` / `run_queue` / `build_index`: 単発調査（`ask`）、キュー投入（`enqueue`）、キュー実行（`run_queue`）、索引生成を担います。内部事情を含み得る生ログやキューは `${local}`（リポジトリ外）に置き、公開可能な検証済み記録のみを `docs/research/` へ保存します。
+  - `record` / `ask` / `enqueue` / `run_queue` / `build_index`: 単発調査（`ask`）、キュー投入（`enqueue`）、キュー実行（`run_queue`）、索引生成を担います。内部事情を含み得る生ログやキューは `${local}`（リポジトリ外）に置き、公開可能な検証済み記録のみを `docs/reference/literature/` へ保存します。
 - **依存関係**: `agent_cli`・`agy_pinned`・`agy_stream`・`exitcode`・`machine`・`model_pin`・`proc`・`research_verify` に依存します。
 
 ### 2-2. `harness/research_verify.py`（出典抜粋の機械照合器）
@@ -48,7 +48,7 @@
 - **なぜ独立させているか**: 一度仮置きした根拠の薄い前提や古くなった計測前提が、確認されないまま設計を支配し続けることを CI レベルで防ぐためです。
 - **主要な関数**:
   - `problems(state)`: 前提レコード ID の形式（`P-`＋3 桁数字の連番形式）や重複、必須項目（`text`・`kind`・`basis`・`checked_at`・`recheck_by`・`used_by`）の欠損、`kind` が `research` の場合の参照形式を検査します。
-  - `load_claims(records)` / `weak(state, claims)`: `kind == "research"` の前提について、参照先の主張が `docs/research/R-*.json` に実在し、`verified` 済みかつ `primary` または `secondary` 階層で、`vendor_claim`（提供元自身の宣伝主張）でない出典が **2 つ以上の独立したドメイン** から得られているか検査し、不足していれば弱い前提として報告します。
+  - `load_claims(records)` / `weak(state, claims)`: `kind == "research"` の前提について、参照先の主張が `docs/reference/literature/R-*.json` に実在し、`verified` 済みかつ `primary` または `secondary` 階層で、`vendor_claim`（提供元自身の宣伝主張）でない出典が **2 つ以上の独立したドメイン** から得られているか検査し、不足していれば弱い前提として報告します。
   - `expired(state, today)`: 再確認期限（`recheck_by`）を過ぎた前提を検出します。
   - `main()`: `python -m harness.premises check --strict` で実行され、`--strict` 指定時は形式誤りだけでなく弱い前提や期限切れ前提があっても終了コード `1` を返し、CI を落とします。
 - **依存関係**: `pyyaml`（外部依存パッケージ）と `exitcode` に依存します。

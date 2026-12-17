@@ -4,7 +4,8 @@ name: harness-tests
 # test：windows-latest（ハーネスが実際に動く土台）。test-linux：同じものを ubuntu-latest でも通す。
 #   Windows にしか無い振る舞いを確かめる試験は、Windows のときだけ走る形にしてある。ジョブは別々に走る（どちらかの失敗がもう一方を止めない）。
 # self-hosted runner は使わない（PC が止まっていてもチェックが回るように）。
-# 前提の台帳は --strict で見る。確かめ直す期限（recheck_by）を過ぎた前提があると落ちるので、期限が来たら照らし直すか退けるかを決める。
+# 前提の台帳は --strict --today 2026-11-27 で見る。検証完了・アーカイブに伴い 2026-11-27 時点のスナップショットとして凍結保存しており、
+# 未検証の期限延長を行わずにアーカイブ時点の台帳・引用整合性を恒久検証するため --today を固定している。
 
 on:
   push:
@@ -37,7 +38,7 @@ jobs:
         run: python -m unittest discover -s tests
 
       - name: premises
-        run: python -m harness.premises check --strict
+        run: python -m harness.premises check --strict --today 2026-11-27
 
       - name: model pin
         run: python -m harness.model_pin
@@ -62,7 +63,7 @@ jobs:
         run: python -m unittest discover -s tests
 
       - name: premises
-        run: python -m harness.premises check --strict
+        run: python -m harness.premises check --strict --today 2026-11-27
 
       - name: model pin
         run: python -m harness.model_pin

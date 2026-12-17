@@ -1,8 +1,8 @@
-"""地図と前提の照合（W-124、docs/design/research_protocol.md）：公開した記録が規則どおりに集められ、ADR-005 が強い根拠に依ること。
+"""地図と前提の照合（W-124、docs/reference/research_protocol.md）：公開した記録が規則どおりに集められ、ADR-005 が強い根拠に依ること。
 
     python -m unittest tests.test_research_coverage -v
 
-docs/research/ の記録（調べ役の出力を機械で照合したもの）を読むだけで、ネットワークにも CLI にも出ない。
+docs/reference/literature/ の記録（調べ役の出力を機械で照合したもの）を読むだけで、ネットワークにも CLI にも出ない。
 """
 import json
 import sys
@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "harness"))
 import premises  # noqa: E402
 import research  # noqa: E402
 
-RECORDS = ROOT / "docs" / "research"
-# 分野の名前と、unknowns で名指しに使ってよい日本語（docs/design/research_protocol.md §3）
+RECORDS = ROOT / "docs" / "reference" / "literature"
+# 分野の名前と、unknowns で名指しに使ってよい日本語（docs/reference/research_protocol.md §3）
 LABELS = {"frontier_labs": "最前線", "practitioners_at_scale": "大規模", "academia": "学術", "standards_tools": "標準",
           "practitioners": "実務家"}
 

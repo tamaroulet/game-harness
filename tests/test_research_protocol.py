@@ -1,4 +1,4 @@
-"""調べ方の規則（W-141、docs/design/research_protocol.md）：問いの形・段ごとの調べ役・出典の格と分野と検索語・索引（知識の台帳）。
+"""調べ方の規則（W-141、docs/reference/research_protocol.md）：問いの形・段ごとの調べ役・出典の格と分野と検索語・索引（知識の台帳）。
 
     python -m unittest tests.test_research_protocol -v
 
@@ -33,7 +33,7 @@ def question(**over):
 
 class Rules(unittest.TestCase):
     def test_the_protocol_names_the_same_sectors_stages_and_tiers_as_the_code_and_the_schema(self):
-        doc = (ROOT / "docs" / "design" / "research_protocol.md").read_text(encoding="utf-8")
+        doc = (ROOT / "docs" / "reference" / "research_protocol.md").read_text(encoding="utf-8")
         for name in research.SECTORS + research.STAGES + research.TIERS:
             self.assertIn(name, doc)
         schema = json.loads((ROOT / "config" / "research_schema.json").read_text(encoding="utf-8"))

@@ -1,9 +1,9 @@
 # 05. 過去ベンチマーク再現・検証用モジュール群（`harness/` 11 モジュール）
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
 - **対象範囲**: すでに比較対象から終了・撤退・凍結されたベンチマークの実行および検証用モジュール 11 件（`fb_agy.py`・`fb_gate_probe.py`・`fb_ground.py`・`fb_replay.py`・`swe_run.py`・`swe_s0.py`・`scb_run.py`・`sweg_run.py`・`rb_run.py`・`vpb_run.py`・`phase1_dev.py`）。
-- **検証済みの事実**: 上記 11 モジュールの実装、依存関係、対応する単体テスト通過、および `docs/v4/archive/` に残る実験記録との整合。
-- **未検証・検討中の範囲**: これらのモジュールは公開記録の再現可能性を保つために保持されており、新規機能拡張の対象外です（ただし `fb_gate_probe.py` の差分静的解析方針と `phase1_dev.py` の `NotDevError` は現行設計へ引き継がれています）。
+- **検証済みの事実**: 上記 11 モジュールの実装、依存関係、対応する単体テスト通過、および過去の実験記録（Git コミット [`53352cb`](https://github.com/tamaroulet/game-harness/tree/53352cb/docs/v4/archive) 保全）との整合。
+- **アーカイブ対応**: これらのモジュールは公開記録の再現可能性を保つために保持されており、新規機能拡張の対象外です（`fb_gate_probe.py` の差分静的解析方針と `phase1_dev.py` の `NotDevError` は後続設計へ引き継がれました）。
 
 ---
 
@@ -11,7 +11,7 @@
 
 実験が終了したベンチマークのコードをすべて消さず、過去資産（v1〜v3）のように別タグへ追い出すだけでもなく、`main` に 11 モジュールだけを残している理由は 2 つあります。
 
-1. **公開検証の再現性を守るため**: `docs/v4/archive/` で報告している FeatureBench の誤検出率、SWE-EVO の周辺既存テスト干渉（4/7 課題）、SlopCodeBench や VibePrevisBench の撤退根拠などを第三者がコード水準で確認・再現できるようにするためです（[`docs/v4/design.md`](../../v4/design.md) 第 10 節および [`docs/v4/cleanup_plan.md`](../../v4/cleanup_plan.md) に基づく方針）。
+1. **公開検証の再現性を守るため**: 過去の実験記録（コミット [`53352cb`](https://github.com/tamaroulet/game-harness/tree/53352cb/docs/v4/archive) および [`benchmark_survey.md`](../../report/details/benchmark_survey.md)）で報告している FeatureBench の誤検出率、SWE-EVO の周辺既存テスト干渉（4/7 課題）、SlopCodeBench や VibePrevisBench の撤退根拠などを第三者がコード水準で確認・再現できるようにするためです。
 2. **現行制御核との完全な分離を保つため**: これら 11 ファイルは `core.py` や `ms_run.py` に一切混入させず独立モジュールとして隔離しているため、過去の実験コードが現行の Multi-step SWE や今後の CaP-X・Unity 接続に悪影響を与えることはありません。
 
 技術的には、ベンチマーク公式の実行プログラムを一部借用していた **第 1 世代（FeatureBench・SWE-EVO）** と、現行 `ms_run.py` の原型となった共通隔離基盤（`sandbox.py`＋`agy_port.py`）の上に薄い接続層だけを書く **第 2 世代（SlopCodeBench・SWE-Game Mode 4・RoadmapBench・VibePrevisBench）** に分かれます。

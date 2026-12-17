@@ -25,7 +25,7 @@ game-harness#272（W-124 の 1 回目）の照合は、出典が本物かどう�
 
 ## 3. 分野（俯瞰の段は、問いに挙げた分野をすべて巡回する）
 
-巡回しても一次か二次の出典が取れなかった分野は、記録の unknowns に、その分野の名前（下の表の英字の名前）を書いて理由を残す。`tests/test_research_coverage.py` が、`docs/research/` の俯瞰の記録について、挙げた分野ごとに主張か unknowns の名指しがあることを確かめる。
+巡回しても一次か二次の出典が取れなかった分野は、記録の unknowns に、その分野の名前（下の表の英字の名前）を書いて理由を残す。`tests/test_research_coverage.py` が、`docs/reference/literature/` の俯瞰の記録について、挙げた分野ごとに主張か unknowns の名指しがあることを確かめる。
 
 | 分野 | 中身 |
 |:--|:--|
@@ -69,7 +69,7 @@ map | compare | refute | verify
 
 前提の台帳で `kind: research` の前提は、次のものを満たすときだけ「強い」とする。満たさないものは「弱い」と表示する。`--strict` では、弱い前提があれば不合格にする。
 
-- 引いた主張が、`docs/research/` の記録に実在する
+- 引いた主張が、`docs/reference/literature/` の記録に実在する
 - 照合が verified で、格が primary か secondary で、種類が vendor_claim でない主張が、**2 つ以上の別のドメイン**から出ている
 
 方向を決める判断（ADR の裁定）は、弱い前提だけを根拠にしない。
@@ -77,11 +77,11 @@ map | compare | refute | verify
 ## 7. 記録と索引（知識の台帳）
 
 - 記録には、主張・出典・格・分野・系統・照合の印に加えて、調べ役が使った検索語を残す。後から探し方の偏りを点検するためである
-- `python -m harness.research index` が、記録の置き場（Git の外）と `docs/research/` の記録から、索引（`<local>/research/index.json` と `INDEX.md`）を作る
+- `python -m harness.research index` が、記録の置き場（Git の外）と `docs/reference/literature/` の記録から、索引（`<local>/research/index.json` と `INDEX.md`）を作る
   - 主張ごとに、話題・段・分野・系統・格・照合の印・公開日・見直しの期限を持つ
 - `python -m harness.research search <語>`：索引を引く。`--stale` で、見直しの期限を過ぎた記録を挙げる
 - 見直しの期限は、調べた日から 30 日とする。期限を過ぎた記録に依る前提は、調べ直す
-- 公開してよい記録（内部の事情を含まないもの）だけを、`docs/research/` に PR で写す
+- 公開してよい記録（内部の事情を含まないもの）だけを、`docs/reference/literature/` に PR で写す
 
 ## 8. 調べ役のモデル
 

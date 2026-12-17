@@ -1,9 +1,9 @@
 # 08. `tests/` ディレクトリ詳細一覧（単体テスト・共通補助・フィクスチャ）
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
 - **対象範囲**: `tests/` 配下の全 34 ファイル（テスト共通補助 1 件、テスト用サンプルデータ［フィクスチャ］3 件、単体テストモジュール 30 件）。
 - **検証済みの事実**: `python -m unittest discover -s tests` による全 338 件のテスト実行（Windows および Linux CI の双方で合格。OS 固有機能テストは非対象 OS 上で自動スキップ）。
-- **未検証・検討中の範囲**: Draft PR #400 に含まれる追加・更新テスト 5 件（`test_core.py`・`test_ms_run.py` の更新と、`test_ms_gate.py`・`test_ms_ledger.py`・`test_ms_second.py` の新規追加）は現在見直し中であり、`main` には未統合です。
+- **アーカイブ対応**: `docs/reference/` への文書整理に伴い、`test_premises.py`・`test_research_*.py` の参照パスのみ追従済み（検証ロジック無改変）。なお、11 月末の試作ブランチ（`game-harness#400`）のテスト 5 件は本編不採用により未統合のまま終了しています。
 
 ---
 
@@ -58,7 +58,7 @@
 | [`tests/test_premises.py`](../../../tests/test_premises.py) | 5,761 B | [`harness/premises.py`](../../../harness/premises.py): YAML スキーマ検査、期限切れ検出、`--strict` モード、弱い前提（独立 2 ドメイン未満・未照合）検出を検証します。 |
 | [`tests/test_research_verify.py`](../../../tests/test_research_verify.py) | 11,336 B | [`harness/research.py`](../../../harness/research.py) および [`harness/research_verify.py`](../../../harness/research_verify.py): HTML 本文抽出、文字正規化、引用照合、調査キュー処理とエラー時停止を検証します。 |
 | [`tests/test_research_protocol.py`](../../../tests/test_research_protocol.py) | 9,997 B | 調査規約（問いの構造、段階別モデル割り当て、出典階層、索引構造）への準拠を検証します。 |
-| [`tests/test_research_coverage.py`](../../../tests/test_research_coverage.py) | 3,354 B | `docs/research/` の公開記録と `docs/design/premises.yaml` の整合性および被覆を検証します。 |
+| [`tests/test_research_coverage.py`](../../../tests/test_research_coverage.py) | 3,354 B | `docs/reference/literature/` の公開記録と `docs/reference/premises.yaml` の整合性および被覆を検証します。 |
 | [`tests/test_approval.py`](../../../tests/test_approval.py) | 7,926 B | [`.github/scripts/ms4_approval_gate.py`](../../../.github/scripts/ms4_approval_gate.py) および [`.github/ruleset-main.json`](../../../.github/ruleset-main.json): push 時のラベル剥奪、SHA 一致確認、承認者検証、ルールセット整合を検証します。 |
 | [`tests/test_job_object.py`](../../../tests/test_job_object.py) | 6,504 B | [`harness/job_object.py`](../../../harness/job_object.py): Windows Job Object によるプロセスツリー終了（Linux CI 上では OS 依存部分を適切にスキップ）を検証します。 |
 | [`tests/test_proc.py`](../../../tests/test_proc.py) | 752 B | [`harness/proc.py`](../../../harness/proc.py): タイムアウト時にも途中までの標準出力が欠落しないことを検証します。 |

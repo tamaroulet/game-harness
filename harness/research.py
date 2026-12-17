@@ -5,12 +5,12 @@
     python -m harness.research index                   記録から索引（知識の台帳）を作る
     python -m harness.research search <語>… [--stale]  索引を引く（--stale は見直しの期限を過ぎた記録）
 
-調べ方の規則は docs/design/research_protocol.md。問いは段（map・compare・refute・verify）と決めたい判断を持つ形で書き、
+調べ方の規則は docs/reference/research_protocol.md。問いは段（map・compare・refute・verify）と決めたい判断を持つ形で書き、
 形が違えば調べ役を呼ぶ前に拒む（利用枠を使わない）。調べ役は段ごとの既定（config の stages）か --backend で選ぶ。
 
 **なぜ要るか**: 調べものを会話に貼ると、文脈の要約で薄れ、出どころも失われ、確かめないまま判断の根拠になる。
 ここでは調べ役の出力を形（config/research_schema.json）で受け、出典の抜粋を LLM なしで照合し（harness/research_verify.py）、
-主張の ID（R-<日付>-<問いの名前>#C<n>）で引ける記録にする。勧めは書かない。判断は ADR と前提の台帳（docs/design/premises.yaml）の側でする。
+主張の ID（R-<日付>-<問いの名前>#C<n>）で引ける記録にする。勧めは書かない。判断は ADR と前提の台帳（docs/reference/premises.yaml）の側でする。
 
 調べ役の CLI は config/research.json の backends から選ぶ。モデルは model_flag と正確な ID で固定し、実行ごとに報告と照合する（model_pin）。
 終了コード：0 = 記録した、1 = 出力の形が崩れた（記録しない）、2 = 環境の異常、3 = 利用枠が切れたので問いを積んで待つ。
@@ -43,7 +43,7 @@ TIERS = ("primary", "secondary", "marketing")
 SECTORS = ("frontier_labs", "practitioners_at_scale", "academia", "standards_tools", "practitioners")
 STAGES = ("map", "compare", "refute", "verify")
 WHERE = "調べ役"
-# 問いのファイルの節（docs/design/research_protocol.md §4）
+# 問いのファイルの節（docs/reference/research_protocol.md §4）
 STAGE, DECISION, CHANGERS, SECTOR_HEAD, CANDIDATES, BODY = "段", "決めたい判断", "判断を変えうるもの", "分野", "候補", "問い"
 
 
@@ -76,7 +76,7 @@ def sections(text):
 
 
 def question_problems(sec):
-    """問いの形の誤り（docs/design/research_protocol.md §4）。空なら合格。"""
+    """問いの形の誤り（docs/reference/research_protocol.md §4）。空なら合格。"""
     out = [f"「## {k}」が無いか空" for k in (STAGE, DECISION, CHANGERS, BODY) if not sec.get(k)]
     stage = sec.get(STAGE, "").split()[0] if sec.get(STAGE) else ""
     if sec.get(STAGE) and stage not in STAGES:
@@ -213,7 +213,7 @@ def ask(cfg, question_path, backend=None, out_dir=None, fetcher=None, run=proc.r
     slug, title, question = read_question(question_path)
     sec = sections(question)
     if bad := question_problems(sec):
-        print(f"問いの形が規則（docs/design/research_protocol.md §4）と違います（調べ役を呼びません）: {question_path}\n- "
+        print(f"問いの形が規則（docs/reference/research_protocol.md §4）と違います（調べ役を呼びません）: {question_path}\n- "
               + "\n- ".join(bad))
         return REJECTED
     name = backend or (cfg.get("stages") or {}).get(sec[STAGE].split()[0]) or cfg["default"]
@@ -233,7 +233,7 @@ def ask(cfg, question_path, backend=None, out_dir=None, fetcher=None, run=proc.r
     rec = record(slug, title, question, name, result, doc, verdicts, now, sec)
     dest = Path(out_dir or cfg["records"])
     dest.mkdir(parents=True, exist_ok=True)
-    # 記録は docs/research/ に写すので、.gitattributes と同じ LF で書く（write_text は Windows で CRLF にする）
+    # 記録は docs/reference/literature/ に写すので、.gitattributes と同じ LF で書く（write_text は Windows で CRLF にする）
     (dest / f"{rec['id']}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
                                             newline="\n")
     (dest / f"{rec['id']}.md").write_text(render(rec), encoding="utf-8", newline="\n")
@@ -262,9 +262,9 @@ def run_queue(cfg, backend=None, out_dir=None, **kw):
 
 
 def record_files(cfg):
-    """記録の JSON（Git の外の置き場と docs/research/）。同じ ID は Git の外を先に取る。"""
+    """記録の JSON（Git の外の置き場と docs/reference/literature/）。同じ ID は Git の外を先に取る。"""
     seen, out = set(), []
-    for d in (Path(cfg["records"]), ROOT / cfg.get("public_records", "docs/research")):
+    for d in (Path(cfg["records"]), ROOT / cfg.get("public_records", "docs/reference/literature")):
         for p in sorted(d.glob("R-*.json")) if d.is_dir() else []:
             if p.stem not in seen:
                 seen.add(p.stem)
@@ -319,7 +319,7 @@ def search(rows, words, stale_on=None):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="外部の調べもの（ADR-004 の K-15、docs/design/research_protocol.md）")
+    ap = argparse.ArgumentParser(description="外部の調べもの（ADR-004 の K-15、docs/reference/research_protocol.md）")
     ap.add_argument("action", choices=["ask", "queue", "index", "search"])
     ap.add_argument("question", nargs="*", help="問いのファイル（ask のとき）か、探す語（search のとき）")
     ap.add_argument("--stale", action="store_true", help="search で、見直しの期限を過ぎた行だけを出す")

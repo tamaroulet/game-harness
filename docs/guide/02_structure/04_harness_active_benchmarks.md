@@ -1,9 +1,9 @@
 # 04. 現行ベンチマーク実行系・アダプタと今後の接続（`harness/` 3 モジュール）
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース（試作中の拡張は Draft PR #400 として別ブランチに保全中）。
-- **対象範囲**: Multi-step SWE の実行・アダプタ・監視を担う現行 3 モジュール（`ms_run.py`・`ms_adapter.py`・`ms_watch.py`）、Draft PR #400 に退避中の試作モジュール群、および今後接続予定の CaP-X と Phase 2（Unity）アダプタ設計。
-- **検証済みの事実**: `ms_run.py`・`ms_adapter.py`・`ms_watch.py` の実実装、単体テスト通過、正解パッチ通し検証（18 段階全段合格）、および開発用 18 段階の素の継続会話基準測定（1/18 完了・環境異常ゼロ）。
-- **未検証・検討中の範囲**: Draft PR #400 の試作群（汎用第 1 関門 `ms_gate.py`・上流台帳 `ms_ledger.py`・重い第 2 関門 `ms_second.py`・再生集計 `ms_replay.py`）、および未実装の CaP-X アダプタ・Unity アダプタ。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
+- **対象範囲**: `main` に収録されている Multi-step SWE 実行・アダプタ・監視の 3 モジュール（`ms_run.py`・`ms_adapter.py`・`ms_watch.py`）、過去の試作ブランチ（`game-harness#400`）の構成、および 12 月本戦でローカル実装した物理ベンチアダプタ・Unity 接続構想。
+- **検証済みの事実**: `ms_run.py`・`ms_adapter.py`・`ms_watch.py` の実実装、単体テスト通過、正解パッチ通し検証（18 段階全段合格）、および 11 月・12 月の基準測定（環境異常ゼロ）。
+- **12 月本戦コードとの境界**: 12 月本戦で使用した `ClaudePort`（PR `game-harness#402`）・5 系統ハーネス検証モジュール・物理ベンチアダプタ群（`CaP-X`・`GameLogicBench`・`PACE-Bench`・`RSI-PDEBench`）は、`harness/core.py`（無改変）を呼び出す外付け実験コードとしてローカル環境のみで実行し、`main` には収録していません。
 
 ---
 
@@ -61,9 +61,9 @@ Multi-step SWE のような多段階ベンチマークを安定して実行し�
 
 ---
 
-## 3. 【試作保全中】Draft PR #400 に退避されている関連モジュール群
+## 3. 試作履歴（クローズ済み Draft PR `game-harness#400`）の関連モジュール群
 
-設計見直し中のため `main` には含めず、Draft PR #400（ブランチ `exp/phase1-s3b-prototype`）へ保全している試作コードの概要は次のとおりです。
+11 月末の重い第 2 関門試作は 3/3 偽陽性で停止し `main` には統合せず、PR `game-harness#400`（ブランチ `exp/phase1-s3b-prototype`）の履歴として保全しています。概要は次のとおりです。
 
 | モジュール / ファイル | 役割と現状 |
 | :--- | :--- |
@@ -80,4 +80,4 @@ Multi-step SWE のような多段階ベンチマークを安定して実行し�
 Phase 1 後半および Phase 2 では、制御核 `core.py` を書き直さずに次の 2 つの実行アダプタを追加する計画です（いずれも `main` では未実装）。
 
 1. **CaP-X アダプタ（Phase 1 後半：3D 物理・空間制御）**: CPU のみの Minimal 構成・状態 API・2 行の乱数初期化を行う起動仲介プログラムを介して Robosuite / LIBERO-PRO タスクを実行し、物体干渉・接地・保存則・停滞検知などの物理不変条件を第 2 関門として `core.py` へ接続します。
-2. **Unity アダプタ（Phase 2：Unity 3D ゲーム開発、[`docs/v4/design_unity.md`](../../v4/design_unity.md)）**: コンテナ内の AI と Windows ホスト側の Unity クローンを分離したまま連携させ、純粋な C# 層の `.NET` 高速ビルド・単体テスト、Unity バッチモード（または `Unity CLI 1.0`）でのコンパイル、`.meta` GUID 非破壊、Missing Script 検出、EditMode / PlayMode 検査を `verify(checks)` として実装します。
+2. **Unity アダプタ構想（旧設計 [`design_unity.md`](https://github.com/tamaroulet/game-harness/blob/53352cb/docs/v4/design_unity.md)、未実装・構想保全）**: コンテナ内の AI と Windows ホスト側の Unity クローンを分離したまま連携させ、Scene/Prefab の YAML 直接編集を禁止した上で、純粋な C# 層の `.NET` 高速ビルド・単体テスト、Unity バッチモード（または `Unity CLI 1.0`）でのコンパイル、`.meta` GUID 非破壊、Missing Script 検出、EditMode / PlayMode 検査を `verify(checks)` として実装する設計としていました。

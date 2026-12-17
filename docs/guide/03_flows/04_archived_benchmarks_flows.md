@@ -1,9 +1,9 @@
 # 04. 処理フロー（4）：過去ベンチマーク群の実行フローと現行基盤への橋渡し
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース。
-- **対象範囲**: 終了・撤退・凍結済みの 6 ベンチマーク（FeatureBench・SWE-EVO・SlopCodeBench・SWE-Game Mode 4・RoadmapBench・VibePrevisBench）における実行・検証・採点フローと、現行 `ms_run.py` への構造的発展。
-- **検証済みの事実**: `harness/` 内の該当 11 モジュール（`fb_*.py`・`swe_*.py`・`scb_run.py`・`sweg_run.py`・`rb_run.py`・`vpb_run.py`・`phase1_dev.py`）のコードおよび `docs/v4/archive/*` に残された実行記録。
-- **未検証・検討中の範囲**: いずれも比較対象から撤退・凍結済みであり、新規機能開発の予定はありません（公開検証の再現性確認用として保持）。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
+- **対象範囲**: 終了・撤退・凍結済みの 6 ベンチマーク（FeatureBench・SWE-EVO・SlopCodeBench・SWE-Game Mode 4・RoadmapBench・VibePrevisBench）における実行・検証・採点フローと、`ms_run.py` への構造的発展。
+- **検証済みの事実**: `harness/` 内の該当 11 モジュール（`fb_*.py`・`swe_*.py`・`scb_run.py`・`sweg_run.py`・`rb_run.py`・`vpb_run.py`・`phase1_dev.py`）のコードおよび Git コミット `53352cb`（旧 `docs/v4/archive/*`）に残された実行記録。
+- **アーカイブ対応**: いずれも比較対象から撤退・凍結済みであり、公開検証の再現性確認用として保持しています。
 
 ---
 

@@ -8,7 +8,7 @@
 根拠の種類：research（調べものの記録の主張の ID、R-YYYYMMDD-<名前>#C<n>）・measured（実測の記録のパス）・decision（決めた者と日付）・
 assumption（根拠なし）。終了コード：0 = 形が正しい（期限切れと弱い前提は表示だけ）、1 = 形の誤り、または --strict で期限切れか弱い前提がある。
 
-根拠の強さ（docs/design/research_protocol.md §6）：research の前提は、引いた主張が docs/research/ の記録に実在し、照合が verified で、
+根拠の強さ（docs/reference/research_protocol.md §6）：research の前提は、引いた主張が docs/reference/literature/ の記録に実在し、照合が verified で、
 格が primary か secondary で、vendor_claim でない主張が、2 つ以上の別のドメインから出ているときだけ強い。満たさなければ「弱い」。
 """
 import argparse
@@ -24,8 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import exitcode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PATH = ROOT / "docs" / "design" / "premises.yaml"
-RECORDS = ROOT / "docs" / "research"
+PATH = ROOT / "docs" / "reference" / "premises.yaml"
+RECORDS = ROOT / "docs" / "reference" / "literature"
 STRONG_TIERS = ("primary", "secondary")
 MIN_DOMAINS = 2
 KINDS = ("research", "measured", "decision", "assumption")
@@ -82,7 +82,7 @@ def problems(state):
 
 
 def load_claims(records=RECORDS):
-    """{主張の ID（R-…#Cn）: 主張}。docs/research/ の記録の JSON から。"""
+    """{主張の ID（R-…#Cn）: 主張}。docs/reference/literature/ の記録の JSON から。"""
     out = {}
     for p in sorted(Path(records).glob("R-*.json")) if Path(records).is_dir() else []:
         rec = json.loads(p.read_text(encoding="utf-8"))

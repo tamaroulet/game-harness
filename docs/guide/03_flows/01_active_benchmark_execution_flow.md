@@ -1,9 +1,9 @@
 # 01. 処理フロー（1）：現行ベンチマーク（Multi-step SWE）の実行・検証・引き継ぎ全工程
 
-- **対象コミット／時点**: `origin/main`（コミット `d3aa3b6`）ベース（試作中の拡張は Draft PR #400 として別ブランチに保全中）。
+- **対象コミット／時点**: 2026-12-16（検証完了・アーカイブ時点）。
 - **対象範囲**: `python -m harness.ms_run run` を起動してから、全段階の実装・検証・採点・後片付け・結果出力が完了するまでの実行手順およびモジュール間データフロー。
-- **検証済みの事実**: [`harness/ms_run.py`](../../../harness/ms_run.py)・[`harness/ms_adapter.py`](../../../harness/ms_adapter.py)・[`harness/core.py`](../../../harness/core.py)・[`harness/agy_port.py`](../../../harness/agy_port.py)・[`harness/sandbox.py`](../../../harness/sandbox.py) の実コードに基づく全分岐・例外処理・データ構造、正解パッチ通し検証（18/18 段階合格）、および `H0_continue` 基準測定（18 段階完走）での実測動作。
-- **未検証・検討中の範囲**: Draft PR #400 に保全中の重い第 2 関門試作（`ms_second.py`）と上流台帳生成器（`ms_ledger.py`）は現在設計を見直しているため、現行フローでは `core.py` の差し替え口（`second_gate`）の位置と契約として記載しています。
+- **検証済みの事実**: [`harness/ms_run.py`](../../../harness/ms_run.py)・[`harness/ms_adapter.py`](../../../harness/ms_adapter.py)・[`harness/core.py`](../../../harness/core.py)・[`harness/agy_port.py`](../../../harness/agy_port.py)・[`harness/sandbox.py`](../../../harness/sandbox.py) の実コードに基づく全分岐・例外処理・データ構造、正解パッチ通し検証（18/18 段階合格）、および基準測定（18 段階完走）での実測動作。
+- **12 月本戦との対応**: 12 月の本戦比較でも、この `core.py` の差し替え口（`second_gate`・`Port`）を無改変のまま利用し、ローカル側の Claude Code CLI アダプタ（`ClaudePort`）および 5 系統ハーネス検証モジュールを接続して実行しました。
 
 ---
 
