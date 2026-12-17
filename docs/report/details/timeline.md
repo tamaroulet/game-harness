@@ -19,5 +19,5 @@
 本リポジトリの `main` ブランチは、外部読者が結論と一次データに迷わず辿り着けるよう、最終レポート（`docs/report/`）と CI 自動検証対象の文献・前提データ（`docs/reference/`）に絞っています。過去の途中設計書や初期試作コードは Git 履歴に保全しています。
 
 - **第 1 期（2026-09〜11 上旬）の初期試作・自作課題記録**：Git タグ [`archive/pre-v4`](https://github.com/tamaroulet/game-harness/tree/archive/pre-v4) に凍結保管。
-- **第 2 期（2026-11 中旬〜12 上旬）の途中設計書・実験計画・解説ガイド**：本アーカイブ整理直前の Git コミット履歴（旧 `docs/v4/`・旧 `docs/guide/`）に保全。
+- **第 2 期（2026-11 中旬〜12 上旬）の途中設計書・実験計画（旧 `docs/v4/`）**：アーカイブ整理直前の Git コミット [`53352cb`](https://github.com/tamaroulet/game-harness/tree/53352cb/docs/v4) に保全。なお、その設計史・全モジュール構造・6 層隔離防御フローの丁寧な解説は 12 月最終状態へ時系列更新した上で [`docs/guide/`](../../guide/README.md) に収録しています。
 - **12 月本戦の外付け実験コード**：Claude Code CLI アダプタ（`ClaudePort`）はリポジトリの未マージ PR 履歴（`game-harness#402`）に残しており、5 系統ハーネス検証モジュールおよび物理ベンチ専用アダプタ群は `harness/core.py`（無改変）を呼び出すローカル実験コードとして実行しました。

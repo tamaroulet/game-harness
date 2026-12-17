@@ -42,7 +42,7 @@
 | 2026-11 中旬 〜 12 上旬 | **第 2 期：評価基盤構築と公開ベンチ選定** | 公開ベンチマークへ移行。環境・モデル非依存の共通制御核 `harness/core.py`、モデル固定照合 `harness/model_pin.py`、非 root コンテナ隔離 `harness/sandbox.py` を実装し、公開ベンチ 30 本超を一次ソースから監査。実験役を `claude-sonnet-5-5 --effort medium` に統一し、`Multi-step SWE` 開発用 18 段の基準線を計測（二値完答 6/18、`ooxml` 10 段連続スコア平均 97.64%・自動圧縮 0 回）。`CaP-X` の MuJoCo 環境 RNG 欠陥を 2 行ラッパーで修正し小数 9 桁の決定論を確立。 |
 | 2026-12 中旬 | **第 3 期：5 ベンチ実測監査・5 系統ハーネス反証と終了判断** | 物理・3D 系の `CaP-X`（19/20 飽和）・`GameLogicBench`（仕様外隠し要求 83%）・`PACE-Bench`（4/5 飽和）を連続確認。ソフトウェア側でも事前単体検品付きで汎用ハーネス 5 系統を比較し全系統不発を確認。`Multi-step SWE` の実質飽和を確定し、本検証の終了を決定。 |
 
-詳細な時系列経緯と過去履歴の所在は [3 ヶ月の検証経緯（`details/timeline.md`）](details/timeline.md) を参照してください。
+詳細な時系列経緯は [3 ヶ月の検証経緯要約（`details/timeline.md`）](details/timeline.md)、より詳しい設計史・コード全構造・6 層隔離防御の図解は [技術解説ガイド（`docs/guide/README.md`）](../guide/README.md) を参照してください。
 
 ---
 

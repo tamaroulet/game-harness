@@ -3,7 +3,9 @@
 > **ステータス：検証完了・アーカイブ（2026-12-16）**
 > 最新コーディングエージェント（主に `claude-sonnet-5-5 --effort medium`＋Claude Code CLI）に対し、**公開ベンチマーク 5 本の実測監査**および**汎用外付けハーネス 5 系統の公平比較・一次反証**を行った実証検証リポジトリです。
 >
-> **まずはこちらを参照してください → [実証検証レポート（`docs/report/final_report.md`）](docs/report/final_report.md)**
+> **まずはこちらを参照してください**
+> - **10 分で結論・一次数値を読む** → [実証検証レポート（`docs/report/final_report.md`）](docs/report/final_report.md)
+> - **設計史・全コード構造・6 層隔離フローを深く読む** → [技術解説ガイド（`docs/guide/README.md`）](docs/guide/README.md)
 
 ---
 
@@ -25,12 +27,13 @@
 
 ## リポジトリ構成
 
-ドキュメントは **「実証検証レポート（`docs/report/`）」** と **「文献調査・前提台帳（`docs/reference/`）」** の 2 層で構成しています。
+ドキュメントは **「実証検証レポート（`docs/report/`）」**・**「技術解説ガイド（`docs/guide/`）」**・**「文献調査・前提台帳（`docs/reference/`）」** の 3 層で構成しています。
 
 | パス | 内容 |
 |:--|:--|
-| **`docs/report/final_report.md`** | **実証検証レポート本論（問い・実験基盤・5 ベンチ監査・5 系統反証・結論）** |
-| `docs/report/details/` | 一次データ明細 4 本：[`software_evaluation.md`](docs/report/details/software_evaluation.md)（ソフト多段＋5 系統反証）・[`physics_evaluation.md`](docs/report/details/physics_evaluation.md)（物理・3D ベンチ 4 本監査）・[`benchmark_survey.md`](docs/report/details/benchmark_survey.md)（公開ベンチ 30 本超の採否一覧）・[`timeline.md`](docs/report/details/timeline.md)（3 ヶ月の検証経緯と履歴補足） |
+| **`docs/report/final_report.md`** | **実証検証レポート本論（問い・実験基盤・5 ベンチ監査・5 系統反証・結論を 10 分で完結）** |
+| `docs/report/details/` | 一次データ明細 4 本：[`software_evaluation.md`](docs/report/details/software_evaluation.md)（ソフト多段＋5 系統反証）・[`physics_evaluation.md`](docs/report/details/physics_evaluation.md)（物理・3D ベンチ 4 本監査）・[`benchmark_survey.md`](docs/report/details/benchmark_survey.md)（公開ベンチ 30 本超の採否一覧）・[`timeline.md`](docs/report/details/timeline.md)（3 ヶ月の検証経緯要約） |
+| **`docs/guide/`** | **技術解説・アーキテクチャガイド（[`docs/guide/README.md`](docs/guide/README.md)、全 18 本）**：v1〜12 月最終本戦までの詳細な設計史（5 章）、`harness/`・`config/`・`tests/` 全ファイルの責務解説（8 章）、6 層隔離防御や CI フローの図解（4 章） |
 | `docs/reference/` | CI 自動検証対象の文献調査・前提データ：設計前提台帳（[`premises.yaml`](docs/reference/premises.yaml)）・調査規約（[`research_protocol.md`](docs/reference/research_protocol.md)）・機械照合済み外部調査記録 15 件（`literature/`） |
 | `harness/` | 共通制御核（`core.py`）・モデル固定照合（`model_pin.py`）・非 root 隔離（`sandbox.py`）・ベンチマーク実行基盤・文献照合基盤 |
 | `tests/` | 上記基盤の自動単体試験（338 件） |

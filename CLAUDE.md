@@ -2,6 +2,7 @@
 
 ## ドキュメント構成と保全
 - **実証検証レポート（本論・一次明細）**：`docs/report/final_report.md` および `docs/report/details/`。
+- **技術解説・アーキテクチャガイド（詳細資料）**：`docs/guide/`（設計史 5 章・コード構造 8 章・処理フロー 4 章＋案内 `README.md`）。
 - **文献調査・前提台帳（CI 検証対象）**：`docs/reference/premises.yaml`（2026-11-27 時点スナップショットとしてデータ本体無改変で凍結）、`docs/reference/research_protocol.md`、`docs/reference/literature/`（機械照合済み外部調査記録 15 件）。
 - 設計前提台帳は未検証の期限延長を行わず、CI では `--today 2026-11-27` 固定で台帳構造および文献引用の整合性を再現検証する。
 - 過去の途中設計書・計画書・初期試作資産は `main` には置かず、Git 履歴およびアーカイブタグで保全する。
